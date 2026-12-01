@@ -204,26 +204,32 @@ export const identifyProperties = (
     ? whitelist.filter((name) => schema.properties.includes(name))
     : schema.properties;
 
-/** Features in a lon/lat box, attributes only: a consultation area's shape repeats per contact. */
+/** Features in a lon/lat box, attributes only; no columns is refused, as SGW would then send all, excluded ones too. */
 export const sgwIdentifyUrl = (
   root: string,
   layer: SgwLayerRef,
   properties: readonly string[],
   [west, south, east, north]: MapExtent,
-): string =>
-  `${workspaceUrl(root, layer)}?` +
-  new URLSearchParams({
-    service: "WFS",
-    version: "2.0.0",
-    request: "GetFeature",
-    typeNames: layer.objectName,
-    ...(properties.length > 0 && { propertyName: properties.join(",") }),
-    srsName: "EPSG:4326",
-    // GeoServer reads a bare EPSG:4326 as lon/lat, unlike the URN form.
-    bbox: `${west},${south},${east},${north},EPSG:4326`,
-    count: String(SGW_IDENTIFY_COUNT),
-    outputFormat: "application/json",
-  }).toString();
+): string => {
+  if (properties.length === 0) {
+    throw new Error(`No readable columns to ask ${layer.objectName} for`);
+  }
+  return (
+    `${workspaceUrl(root, layer)}?` +
+    new URLSearchParams({
+      service: "WFS",
+      version: "2.0.0",
+      request: "GetFeature",
+      typeNames: layer.objectName,
+      propertyName: properties.join(","),
+      srsName: "EPSG:4326",
+      // GeoServer reads a bare EPSG:4326 as lon/lat, unlike the URN form.
+      bbox: `${west},${south},${east},${north},EPSG:4326`,
+      count: String(SGW_IDENTIFY_COUNT),
+      outputFormat: "application/json",
+    }).toString()
+  );
+};
 
 /** One feature's shape in lon/lat, fetched only once it is selected. */
 export const sgwGeometryUrl = (

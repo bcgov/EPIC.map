@@ -86,15 +86,16 @@ describe("a secured row's hint", () => {
     expect(recheck).toHaveBeenCalled();
   });
 
-  it("is held while a sign-in window is open", () => {
+  it("stays pressable while a sign-in window is open, to reopen it", async () => {
     session.access = { [sgwPip.id]: "expired" };
     session.signingIn = true;
     render(<LayerRow layer={sgwPip} restricted />);
 
-    const hint = screen.getByRole("button", {
-      name: "Sign in again to show PIP",
-    }) as HTMLButtonElement;
-    expect(hint.disabled).toBe(true);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sign in again to show PIP" }),
+    );
+
+    expect(signIn).toHaveBeenCalled();
   });
 
   it("says nothing for a readable layer, or a hosted one of the same name", () => {

@@ -34,8 +34,9 @@ export const securedNotice = ({
   SecuredSessionValue,
   "problem" | "signingIn" | "popupBlocked"
 >): SecuredNotice | null => {
+  // Still offered while waiting: a closed or lost window is reopened by it.
   if (signingIn) {
-    return { message: "Sign in in the window that opened", action: null };
+    return { message: "Sign in in the window that opened", action: "signIn" };
   }
   if (problem === "expired") {
     return popupBlocked

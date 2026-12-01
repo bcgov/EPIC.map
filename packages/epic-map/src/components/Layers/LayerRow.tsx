@@ -440,7 +440,6 @@ export default function LayerRow({
       component="button"
       type="button"
       onClick={securedAction.onClick}
-      disabled={securedSession.signingIn}
       aria-label={securedAction.name}
       sx={{
         ...hintSx,
@@ -450,9 +449,10 @@ export default function LayerRow({
         font: "inherit",
         fontSize: theme.typography.caption.fontSize,
         color: LINK,
-        cursor: securedSession.signingIn ? "default" : "pointer",
+        cursor: "pointer",
+        // Pressable while waiting too: it reopens a sign-in window the user closed.
         "&:hover": {
-          textDecoration: securedSession.signingIn ? "none" : "underline",
+          textDecoration: "underline",
           color: theme.palette.primary.main,
         },
         ...focusRing(theme),

@@ -235,6 +235,8 @@ export function SecuredSessionProvider({
   }, [active, access]);
 
   const [signingIn, setSigningIn] = useState(false);
+  // Bumped per click, so signing in again restarts the wait with a fresh deadline.
+  const [signInAttempt, setSignInAttempt] = useState(0);
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const popup = useRef<Window | null>(null);
@@ -257,12 +259,18 @@ export function SecuredSessionProvider({
     );
     setPopupBlocked(!opened);
     if (!opened) return;
+    try {
+      opened.focus();
+    } catch {
+      // A window the login page has cut off cannot be focused from here.
+    }
     popup.current = opened;
     signInLayer.current = target.spec;
     setSigningIn(true);
+    setSignInAttempt((attempt) => attempt + 1);
   }, [root, layers, access, active]);
 
-  // Polls rather than watching the window: the login page may cut it off from us.
+  // Polls rather than trusting the window, which the login page may cut off; signing in again stays on offer.
   useEffect(() => {
     const spec = signInLayer.current;
     if (!signingIn || !root || !spec) return;
@@ -312,7 +320,7 @@ export function SecuredSessionProvider({
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
-  }, [signingIn, root, recheck]);
+  }, [signingIn, signInAttempt, root, recheck]);
 
   const value = useMemo<SecuredSessionValue>(
     () => ({

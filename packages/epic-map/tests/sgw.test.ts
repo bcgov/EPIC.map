@@ -262,6 +262,12 @@ describe("SGW identify", () => {
     expect(params(url).get("count")).toBe("100");
   });
 
+  it("refuses to ask without columns, which would fetch them all", () => {
+    expect(() =>
+      sgwIdentifyUrl(ROOT, LAYER, [], [-123.2, 49.2, -123.0, 49.3]),
+    ).toThrow(/No readable columns/);
+  });
+
   it("asks for one feature's shape by its id", () => {
     const url = sgwGeometryUrl(ROOT, LAYER, "SHAPE", "PIP.f1");
 

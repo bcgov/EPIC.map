@@ -3,7 +3,7 @@
 // Which secured rows the panel lists, and how often SGW is asked about them.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { FavouriteLayer } from "@/api/useFavouriteLayers";
@@ -206,10 +206,15 @@ describe("after the first check", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     map.fire("error", { error: new Error("tile"), sourceId: PIP_SOURCE });
-    map.fire("error", { error: new Error("tile"), sourceId: PIP_SOURCE });
-
     await waitFor(() => expect(probe).toHaveBeenCalledTimes(3));
     expect(probe.mock.calls[2][1].objectName).toBe(PIP_OBJECT_NAME);
+
+    // Once that recheck has settled, so react-query has nothing in flight to fold a second into.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    map.fire("error", { error: new Error("tile"), sourceId: PIP_SOURCE });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(probe).toHaveBeenCalledTimes(3);
   });
 
   it("leaves other sources alone, but still logs them", async () => {
@@ -282,6 +287,45 @@ describe("signing in again", () => {
     await waitFor(() => expect(popup.close).toHaveBeenCalled());
     await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "ok" }));
     expect(stateShown()).toMatchObject({ signingIn: false, reloadKey: 1 });
+  });
+
+  it("reopens the same window and waits afresh when asked again mid-wait", async () => {
+    const open = vi.fn(() => popup);
+    vi.stubGlobal("open", open);
+    renderSession();
+    await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "expired" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "sign in" }));
+    await userEvent.click(screen.getByRole("button", { name: "sign in" }));
+
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(open.mock.calls.map((call) => (call as unknown[])[1])).toEqual([
+      "epic-map-sgw-sign-in",
+      "epic-map-sgw-sign-in",
+    ]);
+    expect(stateShown().signingIn).toBe(true);
+
+    sessionBack.value = true;
+
+    await waitFor(() => expect(popup.close).toHaveBeenCalled());
+    expect(stateShown()).toMatchObject({ signingIn: false, reloadKey: 1 });
+  });
+
+  it("gives a second attempt its own deadline", async () => {
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup),
+    );
+    renderSession();
+    await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "expired" }));
+
+    // The mocked deadline is 300ms: the second click lands before the first one's runs out.
+    await userEvent.click(screen.getByRole("button", { name: "sign in" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    await userEvent.click(screen.getByRole("button", { name: "sign in" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+    expect(stateShown().signingIn).toBe(true);
   });
 
   it("says so when the browser blocks the window", async () => {

@@ -133,13 +133,15 @@ describe("the restricted layers' notice", () => {
     expect(screen.getByText("Allow pop-ups to sign in again")).toBeDefined();
   });
 
-  it("waits, with nothing to press, while the sign-in window is open", () => {
+  it("keeps signing in on offer while the window is open, to reopen a closed one", async () => {
     session.problem = "expired";
     session.signingIn = true;
     render(<MapMessage />);
 
     expect(screen.getByText("Sign in in the window that opened")).toBeDefined();
-    expect(screen.queryByRole("button")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+
+    expect(signIn).toHaveBeenCalled();
   });
 
   it("offers a retry when SGW could not be reached", async () => {
