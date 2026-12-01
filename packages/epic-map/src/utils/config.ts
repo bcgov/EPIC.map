@@ -621,3 +621,12 @@ export const PROJECT_ZOOM = 11;
  * rarely; an expired session is caught by failing tiles, not by this.
  */
 export const SGW_ACCESS_STALE_MS = 30 * 60 * 1000;
+
+/** How soon a failing secured tile may ask SGW again about the same layer. */
+export const SGW_RECHECK_MS = 60_000;
+
+/** How often a sign-in window is checked for the session coming back. */
+export const SGW_SIGN_IN_POLL_MS = 2_000;
+
+/** How long a sign-in window is waited on before the notice offers it again. */
+export const SGW_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;

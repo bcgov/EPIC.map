@@ -17,6 +17,7 @@ import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
 import CircularProgress from "@mui/material/CircularProgress";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import LoginIcon from "@mui/icons-material/Login";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import StarIcon from "@mui/icons-material/Star";
@@ -31,7 +32,9 @@ import { setLiftedDragImage } from "@/components/Layers/Favourites/dragImage";
 import { startFavouriteDrag } from "@/components/Layers/Favourites/favouriteDrag";
 import LayerInfo from "@/components/Layers/LayerInfo";
 import { useLayers } from "@/components/Layers/LayersContext";
+import { useSecuredSession } from "@/components/Layers/SecuredSessionContext";
 import { MAX_VISIBLE_LAYERS } from "@/utils/config";
+import { isSecuredLayerId } from "@/utils/securedLayers";
 
 const ZOOM_HINT_COLOR = "#8A6A01";
 
@@ -172,6 +175,7 @@ export default function LayerRow({
     toggleFavourite,
     toggleExpanded,
   } = useLayers();
+  const securedSession = useSecuredSession();
 
   // Expansion is shared state: opening this row closes whichever was open,
   // including one in another section.
@@ -410,6 +414,65 @@ export default function LayerRow({
     </Typography>
   );
 
+  // A secured row SGW could not vouch for: the session lapsed, or the gateway did not answer.
+  const securedState = isSecuredLayerId(layer.id)
+    ? securedSession.access[layer.id]
+    : undefined;
+  const securedAction =
+    securedState === "expired"
+      ? {
+          label: "Sign in again",
+          name: `Sign in again to show ${layer.name}`,
+          icon: <LoginIcon aria-hidden sx={hintIconSx} />,
+          onClick: securedSession.signIn,
+        }
+      : securedState === "unreachable"
+        ? {
+            label: "Try again",
+            name: `Try ${layer.name} again`,
+            icon: <RefreshIcon aria-hidden sx={hintIconSx} />,
+            onClick: securedSession.recheck,
+          }
+        : null;
+
+  const securedHint = securedAction && (
+    <Box
+      component="button"
+      type="button"
+      onClick={securedAction.onClick}
+      disabled={securedSession.signingIn}
+      aria-label={securedAction.name}
+      sx={{
+        ...hintSx,
+        padding: 0,
+        border: "none",
+        background: "none",
+        font: "inherit",
+        fontSize: theme.typography.caption.fontSize,
+        color: LINK,
+        cursor: securedSession.signingIn ? "default" : "pointer",
+        "&:hover": {
+          textDecoration: securedSession.signingIn ? "none" : "underline",
+          color: theme.palette.primary.main,
+        },
+        ...focusRing(theme),
+      }}
+    >
+      {securedSession.signingIn ? (
+        <CircularProgress size="0.875rem" sx={hintIconSx} aria-hidden />
+      ) : (
+        securedAction.icon
+      )}
+      <Typography
+        variant="caption"
+        component="span"
+        sx={{ minWidth: 0, color: "inherit" }}
+      >
+        {securedAction.label}
+      </Typography>
+    </Box>
+  );
+
   const unreachableNote = (
     <Tooltip title="This layer only draws closer in than this map can zoom">
       <Typography
@@ -476,6 +539,8 @@ export default function LayerRow({
           {clamped ? <Tooltip title={layer.name}>{name}</Tooltip> : name}
 
           {restricted && restrictedNote}
+
+          {securedHint}
 
           {visible && belowFloor && (beyondReach ? unreachableNote : zoomIn)}
         </Box>

@@ -1,5 +1,9 @@
-import { useEffect } from "react";
-import { hideWmsLayer, showRasterLayer } from "@/components/Layers/layerUtils";
+import { useEffect, useRef } from "react";
+import {
+  hideWmsLayer,
+  refreshRasterLayer,
+  showRasterLayer,
+} from "@/components/Layers/layerUtils";
 import { useLayers } from "@/components/Layers/LayersContext";
 import { useSecuredSession } from "@/components/Layers/SecuredSessionContext";
 import { DEFAULT_LAYER_OPACITY, MIN_ZOOM } from "@/utils/config";
@@ -16,7 +20,7 @@ import { useMapWidget } from "@/widget/MapWidgetContext";
 export default function SecuredLayer({ spec }: { spec: SecuredLayerSpec }) {
   const { map, visibleIds, opacities } = useLayers();
   const { secureGeoServerUrl: root } = useMapWidget();
-  const { access } = useSecuredSession();
+  const { access, reloadKey, setActive } = useSecuredSession();
 
   const layerId = securedLayerId(spec.objectName);
   // A layer the user turned on and then lost access to stops drawing with its row.
@@ -38,6 +42,20 @@ export default function SecuredLayer({ spec }: { spec: SecuredLayerSpec }) {
       spec.minZoom ?? MIN_ZOOM,
     );
   }, [map, visible, root, layerId, spec, opacity]);
+
+  // The session notice speaks only for layers on the map.
+  useEffect(() => {
+    setActive(layerId, visible);
+    return () => setActive(layerId, false);
+  }, [layerId, visible, setActive]);
+
+  // After a sign-in, tiles that failed while the session was gone are fetched again.
+  const reloadSeen = useRef(reloadKey);
+  useEffect(() => {
+    if (reloadKey === reloadSeen.current) return;
+    reloadSeen.current = reloadKey;
+    if (map && visible) refreshRasterLayer(map, layerId);
+  }, [reloadKey, map, visible, layerId]);
 
   return null;
 }

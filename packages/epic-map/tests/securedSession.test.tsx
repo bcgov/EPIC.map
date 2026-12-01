@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { FavouriteLayer } from "@/api/useFavouriteLayers";
 import { PIP_OBJECT_NAME } from "@/utils/localLayers";
@@ -32,6 +33,14 @@ const probe =
 vi.mock("@/utils/sgw", () => ({
   probeSgwLayer: (root: string, layer: { objectName: string }) =>
     probe(root, layer),
+  sgwSchemaUrl: (root: string, layer: { objectName: string }) =>
+    `${root}/schema/${layer.objectName}`,
+}));
+// Real timers, short windows: sign-in polls for real.
+vi.mock("@/utils/config", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  SGW_SIGN_IN_POLL_MS: 10,
+  SGW_SIGN_IN_TIMEOUT_MS: 300,
 }));
 
 const { SecuredSessionProvider, shownFavourites, useSecuredSession } =
@@ -45,18 +54,46 @@ const pip = favourite(securedLayerId(PIP_OBJECT_NAME), PIP_OBJECT_NAME);
 const raad = favourite(securedLayerId(RAAD), RAAD);
 
 function Probe() {
-  const { access } = useSecuredSession();
-  return <output>{JSON.stringify(access)}</output>;
+  const session = useSecuredSession();
+  const { problem, signingIn, popupBlocked, reloadKey } = session;
+  return (
+    <>
+      <output>{JSON.stringify(session.access)}</output>
+      <p data-testid="state">
+        {JSON.stringify({ problem, signingIn, popupBlocked, reloadKey })}
+      </p>
+      <button type="button" onClick={session.signIn}>
+        sign in
+      </button>
+      <button type="button" onClick={() => session.setActive(pip.id, true)}>
+        activate
+      </button>
+    </>
+  );
 }
 
-const renderSession = () =>
+/** Enough of a map to take the error listener and fire at it. */
+const fakeMap = () => {
+  const handlers = new Map<string, (event: unknown) => void>();
+  return {
+    on: (type: string, handler: (event: unknown) => void) =>
+      handlers.set(type, handler),
+    off: vi.fn(),
+    fire: (type: string, event: unknown) => handlers.get(type)?.(event),
+  };
+};
+
+const renderSession = (map: ReturnType<typeof fakeMap> | null = null) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SecuredSessionProvider>
+      <SecuredSessionProvider map={map as never}>
         <Probe />
       </SecuredSessionProvider>
     </QueryClientProvider>,
   );
+
+const stateShown = () =>
+  JSON.parse(screen.getByTestId("state").textContent ?? "{}");
 
 const accessShown = () =>
   JSON.parse(screen.getByRole("status").textContent ?? "{}");
@@ -79,6 +116,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   probe.mockReset();
+  vi.restoreAllMocks();
 });
 
 describe("shownFavourites", () => {
@@ -155,5 +193,127 @@ describe("SecuredSessionProvider", () => {
     renderSession();
 
     expect(probe).not.toHaveBeenCalled();
+  });
+});
+
+describe("after the first check", () => {
+  const PIP_SOURCE = `epic-wms-src-${securedLayerId(PIP_OBJECT_NAME)}`;
+
+  it("asks again about a secured layer whose tiles fail, once a window", async () => {
+    const map = fakeMap();
+    renderSession(map);
+    await waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    map.fire("error", { error: new Error("tile"), sourceId: PIP_SOURCE });
+    map.fire("error", { error: new Error("tile"), sourceId: PIP_SOURCE });
+
+    await waitFor(() => expect(probe).toHaveBeenCalledTimes(3));
+    expect(probe.mock.calls[2][1].objectName).toBe(PIP_OBJECT_NAME);
+  });
+
+  it("leaves other sources alone, but still logs them", async () => {
+    const map = fakeMap();
+    renderSession(map);
+    await waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const error = new Error("basemap");
+
+    map.fire("error", { error, sourceId: "basemap" });
+
+    expect(logged).toHaveBeenCalledWith(error);
+    expect(probe).toHaveBeenCalledTimes(2);
+  });
+
+  it("names an expired layer as the problem only once it is on the map", async () => {
+    state.favourites = [pip];
+    probe.mockResolvedValue({ access: "expired", schema: null });
+    renderSession();
+    await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "expired" }));
+
+    expect(stateShown().problem).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "activate" }));
+
+    expect(stateShown().problem).toBe("expired");
+  });
+});
+
+describe("signing in again", () => {
+  const popup = { close: vi.fn() };
+  const sessionBack = { value: false };
+
+  beforeEach(() => {
+    state.favourites = [pip];
+    sessionBack.value = false;
+    popup.close.mockClear();
+    probe.mockImplementation(() =>
+      Promise.resolve(
+        sessionBack.value
+          ? {
+              access: "ok",
+              schema: { geometryProperty: "SHAPE", properties: [] },
+            }
+          : { access: "expired", schema: null },
+      ),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the login in a window, then closes it once the session is back", async () => {
+    const open = vi.fn(() => popup);
+    vi.stubGlobal("open", open);
+    renderSession();
+    await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "expired" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "sign in" }));
+
+    expect(open).toHaveBeenCalledWith(
+      `${ROOT}/schema/${PIP_OBJECT_NAME}`,
+      "epic-map-sgw-sign-in",
+      expect.stringContaining("popup"),
+    );
+    expect(stateShown().signingIn).toBe(true);
+
+    sessionBack.value = true;
+
+    await waitFor(() => expect(popup.close).toHaveBeenCalled());
+    await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "ok" }));
+    expect(stateShown()).toMatchObject({ signingIn: false, reloadKey: 1 });
+  });
+
+  it("says so when the browser blocks the window", async () => {
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => null),
+    );
+    renderSession();
+    await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "expired" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "sign in" }));
+
+    expect(stateShown()).toMatchObject({
+      popupBlocked: true,
+      signingIn: false,
+    });
+  });
+
+  it("stops waiting at the deadline", async () => {
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup),
+    );
+    renderSession();
+    await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "expired" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "sign in" }));
+
+    await waitFor(() => expect(stateShown().signingIn).toBe(false), {
+      timeout: 2000,
+    });
+    expect(popup.close).not.toHaveBeenCalled();
+    expect(stateShown().reloadKey).toBe(0);
   });
 });

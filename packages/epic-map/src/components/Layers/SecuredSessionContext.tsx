@@ -2,9 +2,13 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
+  useState,
   type ReactNode,
 } from "react";
+import type { MapEventType, Map as MapLibreMap } from "maplibre-gl";
 import {
   useQueries,
   useQueryClient,
@@ -14,11 +18,22 @@ import {
   useFavouriteLayers,
   type FavouriteLayer,
 } from "@/api/useFavouriteLayers";
-import { SGW_ACCESS_STALE_MS } from "@/utils/config";
+import { rasterLayerIdOfSource } from "@/components/Layers/layerUtils";
+import {
+  SGW_ACCESS_STALE_MS,
+  SGW_RECHECK_MS,
+  SGW_SIGN_IN_POLL_MS,
+  SGW_SIGN_IN_TIMEOUT_MS,
+} from "@/utils/config";
 import { epicMapQueryKey } from "@/utils/queryKeys";
-import { isSecuredLayerId, securedLayer } from "@/utils/securedLayers";
+import {
+  isSecuredLayerId,
+  securedLayer,
+  type SecuredLayerSpec,
+} from "@/utils/securedLayers";
 import {
   probeSgwLayer,
+  sgwSchemaUrl,
   type SgwAccess,
   type SgwAccessResult,
   type SgwSchema,
@@ -28,6 +43,9 @@ import { useMapWidget } from "@/widget/MapWidgetContext";
 /** A secured layer's state: SGW's answer, or still asking. */
 export type SecuredAccess = SgwAccess | "checking";
 
+/** What is wrong with the layers on the map, worth a notice; null when nothing is. */
+export type SecuredProblem = "expired" | "unreachable" | null;
+
 export interface SecuredSessionValue {
   /** Whether the host gave an SGW root, without which no secured layer is offered. */
   available: boolean;
@@ -35,17 +53,42 @@ export interface SecuredSessionValue {
   access: Readonly<Record<string, SecuredAccess>>;
   /** Each readable secured layer's columns, by panel id. */
   schemas: Readonly<Record<string, SgwSchema>>;
+  /** The worst state among secured layers on the map: expired before unreachable. */
+  problem: SecuredProblem;
+  /** A sign-in window is open and being waited on. */
+  signingIn: boolean;
+  /** The browser refused to open the sign-in window. */
+  popupBlocked: boolean;
+  /** Bumped when a sign-in brings the session back, so drawn layers refetch tiles. */
+  reloadKey: number;
   /** Ask SGW again about every secured layer. */
   recheck: () => void;
+  /** Ask SGW again about one layer, at most once per SGW_RECHECK_MS. */
+  recheckLayer: (layerId: string) => void;
+  /** Record whether a secured layer is on the map. */
+  setActive: (layerId: string, on: boolean) => void;
+  /** Open SGW's login in a window and wait for the session; call from a click. */
+  signIn: () => void;
 }
 
 export const SGW_QUERY_KEY = epicMapQueryKey("sgw");
+
+/** One named window, so a second click reuses it instead of stacking logins. */
+const SIGN_IN_WINDOW = "epic-map-sgw-sign-in";
+const SIGN_IN_FEATURES = "popup,width=520,height=680";
 
 const INERT: SecuredSessionValue = {
   available: false,
   access: {},
   schemas: {},
+  problem: null,
+  signingIn: false,
+  popupBlocked: false,
+  reloadKey: 0,
   recheck: () => {},
+  recheckLayer: () => {},
+  setActive: () => {},
+  signIn: () => {},
 };
 
 const SecuredSessionContext = createContext<SecuredSessionValue>(INERT);
@@ -74,8 +117,21 @@ export const shownFavourites = (
 const answersOf = (results: UseQueryResult<SgwAccessResult>[]) =>
   results.map(({ data }) => data);
 
-/** Probes each secured favourite once per load and shares the answers. */
-export function SecuredSessionProvider({ children }: { children: ReactNode }) {
+const accessKey = (root: string | null, objectName: string) => [
+  ...SGW_QUERY_KEY,
+  "access",
+  root,
+  objectName,
+];
+
+/** Probes each secured favourite once per load, and brings an expired session back. */
+export function SecuredSessionProvider({
+  map,
+  children,
+}: {
+  map: MapLibreMap | null;
+  children: ReactNode;
+}) {
   const { secureGeoServerUrl: root } = useMapWidget();
   const { favourites } = useFavouriteLayers();
   const queryClient = useQueryClient();
@@ -94,7 +150,7 @@ export function SecuredSessionProvider({ children }: { children: ReactNode }) {
 
   const answers = useQueries({
     queries: layers.map(({ spec }) => ({
-      queryKey: [...SGW_QUERY_KEY, "access", root, spec.objectName],
+      queryKey: accessKey(root, spec.objectName),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         probeSgwLayer(root as string, spec, signal),
       staleTime: SGW_ACCESS_STALE_MS,
@@ -124,9 +180,167 @@ export function SecuredSessionProvider({ children }: { children: ReactNode }) {
     void queryClient.invalidateQueries({ queryKey: SGW_QUERY_KEY });
   }, [queryClient]);
 
-  const value = useMemo(
-    () => ({ available: Boolean(root), access, schemas, recheck }),
-    [root, access, schemas, recheck],
+  // Every failing tile reports, so one layer is asked about once a window, not once a tile.
+  const lastChecked = useRef(new Map<string, number>());
+  const recheckLayer = useCallback(
+    (layerId: string) => {
+      const spec = securedLayer(layerId);
+      if (!spec || !root) return;
+      const now = Date.now();
+      if (now - (lastChecked.current.get(layerId) ?? 0) < SGW_RECHECK_MS) {
+        return;
+      }
+      lastChecked.current.set(layerId, now);
+      void queryClient.invalidateQueries(
+        { queryKey: accessKey(root, spec.objectName) },
+        { cancelRefetch: false },
+      );
+    },
+    [queryClient, root],
+  );
+
+  // A secured tile that fails is the first sign the session has lapsed.
+  useEffect(() => {
+    if (!map) return;
+    const onError = (event: MapEventType["error"] & { sourceId?: string }) => {
+      // eslint-disable-next-line no-console -- MapLibre logs only while nothing listens; keep it logging.
+      console.error(event.error);
+      const layerId = event.sourceId
+        ? rasterLayerIdOfSource(event.sourceId)
+        : null;
+      if (layerId && isSecuredLayerId(layerId)) recheckLayer(layerId);
+    };
+    map.on("error", onError);
+    return () => {
+      map.off("error", onError);
+    };
+  }, [map, recheckLayer]);
+
+  const [active, setActiveIds] = useState<ReadonlySet<string>>(() => new Set());
+  const setActive = useCallback((layerId: string, on: boolean) => {
+    setActiveIds((current) => {
+      if (current.has(layerId) === on) return current;
+      const next = new Set(current);
+      if (on) next.add(layerId);
+      else next.delete(layerId);
+      return next;
+    });
+  }, []);
+
+  const problem = useMemo<SecuredProblem>(() => {
+    const states = [...active].map((id) => access[id]);
+    if (states.includes("expired")) return "expired";
+    if (states.includes("unreachable")) return "unreachable";
+    return null;
+  }, [active, access]);
+
+  const [signingIn, setSigningIn] = useState(false);
+  const [popupBlocked, setPopupBlocked] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const popup = useRef<Window | null>(null);
+  const signInLayer = useRef<SecuredLayerSpec | null>(null);
+
+  const signIn = useCallback(() => {
+    if (!root) return;
+    // A layer the session failed on: its own answer is the one to watch.
+    const target =
+      layers.find(({ id }) => access[id] === "expired") ??
+      layers.find(({ id }) => active.has(id)) ??
+      layers[0];
+    if (!target) return;
+
+    // Synchronous with the click, or a popup blocker refuses it.
+    const opened = window.open(
+      sgwSchemaUrl(root, target.spec),
+      SIGN_IN_WINDOW,
+      SIGN_IN_FEATURES,
+    );
+    setPopupBlocked(!opened);
+    if (!opened) return;
+    popup.current = opened;
+    signInLayer.current = target.spec;
+    setSigningIn(true);
+  }, [root, layers, access, active]);
+
+  // Polls rather than watching the window: the login page may cut it off from us.
+  useEffect(() => {
+    const spec = signInLayer.current;
+    if (!signingIn || !root || !spec) return;
+
+    const deadline = Date.now() + SGW_SIGN_IN_TIMEOUT_MS;
+    const controller = new AbortController();
+    let done = false;
+    let inFlight = false;
+
+    const finish = (restored: boolean) => {
+      done = true;
+      if (restored) {
+        try {
+          popup.current?.close();
+        } catch {
+          // Already closed, or no longer ours to close.
+        }
+        setReloadKey((key) => key + 1);
+        recheck();
+      }
+      popup.current = null;
+      setSigningIn(false);
+    };
+
+    const check = async () => {
+      if (done || inFlight) return;
+      if (Date.now() > deadline) {
+        finish(false);
+        return;
+      }
+      inFlight = true;
+      const answer = await probeSgwLayer(root, spec, controller.signal).catch(
+        () => null,
+      );
+      inFlight = false;
+      if (done || !answer) return;
+      // Denied still means the session is back; that layer is just not this user's.
+      if (answer.access === "ok" || answer.access === "denied") finish(true);
+    };
+
+    const timer = window.setInterval(() => void check(), SGW_SIGN_IN_POLL_MS);
+    const onFocus = () => void check();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      done = true;
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [signingIn, root, recheck]);
+
+  const value = useMemo<SecuredSessionValue>(
+    () => ({
+      available: Boolean(root),
+      access,
+      schemas,
+      problem,
+      signingIn,
+      popupBlocked,
+      reloadKey,
+      recheck,
+      recheckLayer,
+      setActive,
+      signIn,
+    }),
+    [
+      root,
+      access,
+      schemas,
+      problem,
+      signingIn,
+      popupBlocked,
+      reloadKey,
+      recheck,
+      recheckLayer,
+      setActive,
+      signIn,
+    ],
   );
 
   return (
