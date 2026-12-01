@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toAppliedLayer } from "@/api/useAppliedLayers";
-import { toFavouriteLayer } from "@/api/useFavouriteLayers";
+import { isUsableFavourite, toFavouriteLayer } from "@/api/useFavouriteLayers";
 
 const row = {
   id: 4,
@@ -94,5 +94,43 @@ describe("toFavouriteLayer, for a layer map-api hosts", () => {
 
   it("leaves a starred layer unrestricted", () => {
     expect(toFavouriteLayer(row).restricted).toBe(false);
+  });
+});
+
+describe("toFavouriteLayer, for a layer drawn from SGW", () => {
+  const secured = {
+    id: 11,
+    source: "sgw",
+    package_id: "",
+    object_name: "WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP",
+    display_name: "Profiles of Indigenous People",
+    folder_id: null,
+    sort_order: 1,
+    restricted: true,
+  };
+
+  it("gets its own id, apart from the hosted layer of the same name", () => {
+    expect(toFavouriteLayer(secured).id).toBe(`sgw-${secured.object_name}`);
+    expect(toFavouriteLayer({ ...secured, source: "local" }).id).toBe(
+      `local-${secured.object_name}`,
+    );
+  });
+
+  it("is described and linked from the secured registry", () => {
+    const layer = toFavouriteLayer(secured);
+    expect(layer.metadataUrl).toContain("profiles-of-indigenous-people");
+    expect(layer.description).toContain("duty to consult with First Nations");
+  });
+
+  it("stays restricted", () => {
+    expect(toFavouriteLayer(secured).restricted).toBe(true);
+  });
+
+  it("is dropped when the widget has no spec for it", () => {
+    expect(isUsableFavourite(secured)).toBe(true);
+    expect(
+      isUsableFavourite({ ...secured, object_name: "WHSE_TEST.NOT_SECURED" }),
+    ).toBe(false);
+    expect(isUsableFavourite(row)).toBe(true);
   });
 });
