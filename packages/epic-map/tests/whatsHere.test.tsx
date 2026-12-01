@@ -15,7 +15,13 @@ import {
   type ResultGroup,
   type SelectAreaState,
 } from "@/components/MapTools/SelectAreaContext";
-import { searchedLayers, toGroups } from "@/components/MapTools/whatsHere";
+import {
+  NO_LAYERS_MESSAGE,
+  SECURED_ONLY_MESSAGE,
+  nothingToSearchMessage,
+  searchedLayers,
+  toGroups,
+} from "@/components/MapTools/whatsHere";
 
 const CARIBOU = "WHSE_WILDLIFE_INVENTORY.GCPB_CARIBOU_POPULATION_SP";
 const PIP = "WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP";
@@ -432,5 +438,33 @@ describe("a result's details", () => {
     expect(props.rows[0].features[0].records[0].attributes).toEqual([
       { label: "Well Tag", value: "W-12" },
     ]);
+  });
+});
+
+describe("secured layers and What's here", () => {
+  const SGW_PIP = "sgw-WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP";
+
+  it("never sends a secured layer to map-api, even when it is on", () => {
+    const layers = searchedLayers({
+      appliedLayers: [],
+      favourites: [
+        {
+          id: SGW_PIP,
+          objectName: "WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP",
+          name: "PIP",
+        } as never,
+      ],
+      visibleIds: new Set([SGW_PIP]),
+      importedLayers: [],
+      importedShownIds: new Set(),
+    });
+
+    expect(layers).toEqual([]);
+  });
+
+  it("says why when only secured layers are on", () => {
+    expect(nothingToSearchMessage(new Set([SGW_PIP]))).toBe(SECURED_ONLY_MESSAGE);
+    expect(nothingToSearchMessage(new Set())).toBe(NO_LAYERS_MESSAGE);
+    expect(nothingToSearchMessage(new Set(["cat-1"]))).toBe(NO_LAYERS_MESSAGE);
   });
 });
