@@ -5,6 +5,7 @@ import {
   normaliseSgwRoot,
   parseSgwSchema,
   probeSgwLayer,
+  sgwWmsTileUrl,
   type SgwResponse,
 } from "@/utils/sgw";
 
@@ -200,5 +201,27 @@ describe("SGW access checks", () => {
 
       expect((await probeSgwLayer(ROOT, PIP)).access).toBe("unreachable");
     });
+  });
+});
+
+describe("sgwWmsTileUrl", () => {
+  const url = sgwWmsTileUrl("https://apps.gov.bc.ca/ext/sgw", {
+    objectName: "WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP",
+    workspace: "geo.allgov",
+    exclude: [],
+  });
+
+  it("asks the layer's workspace for it by its bare name", () => {
+    expect(
+      url.startsWith("https://apps.gov.bc.ca/ext/sgw/geo.allgov?SERVICE=WMS"),
+    ).toBe(true);
+    expect(url).toContain(
+      "&LAYERS=WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP&",
+    );
+    expect(url).not.toContain("pub:");
+  });
+
+  it("leaves MapLibre's bbox placeholder for it to fill", () => {
+    expect(url.endsWith("&BBOX={bbox-epsg-3857}")).toBe(true);
   });
 });

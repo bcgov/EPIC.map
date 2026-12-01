@@ -202,18 +202,25 @@ export const CATALOGUE_SEARCH_DEBOUNCE_MS = 400;
 export const WMS_TILE_SIZE_PX = 512;
 
 /**
- * WMS tiles for a BCGW object, as a MapLibre raster template.
+ * GetMap tiles for one layer at one WMS endpoint, as a MapLibre raster template.
  *
  * EPSG:3857 with a `{bbox-epsg-3857}` placeholder is what MapLibre substitutes
  * per tile; WMS 1.1.1 is used because it takes `SRS`, which openmaps honours.
  */
-export const wmsTileUrl = (objectName: string): string =>
-  `https://openmaps.gov.bc.ca/geo/pub/${objectName}/ows?` +
+export const wmsGetMapUrl = (endpoint: string, layerName: string): string =>
+  `${endpoint}?` +
   "SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1" +
-  `&LAYERS=pub:${objectName}` +
+  `&LAYERS=${layerName}` +
   "&FORMAT=image/png&TRANSPARENT=TRUE" +
   `&WIDTH=${WMS_TILE_SIZE_PX}&HEIGHT=${WMS_TILE_SIZE_PX}&SRS=EPSG:3857` +
   "&BBOX={bbox-epsg-3857}";
+
+/** WMS tiles for a public BCGW object, from its openmaps endpoint. */
+export const wmsTileUrl = (objectName: string): string =>
+  wmsGetMapUrl(
+    `https://openmaps.gov.bc.ca/geo/pub/${objectName}/ows`,
+    `pub:${objectName}`,
+  );
 
 /**
  * Deepest zoom map-api generates a vector tile for.

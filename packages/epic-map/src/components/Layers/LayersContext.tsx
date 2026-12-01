@@ -34,6 +34,7 @@ import {
   withoutFavourites,
 } from "@/components/Layers/layerUtils";
 import HostedLayer from "@/components/Layers/HostedLayer";
+import SecuredLayer from "@/components/Layers/SecuredLayer";
 import { ImportedLayersProvider } from "@/components/Layers/UserLayers/ImportedLayersContext";
 import {
   DEFAULT_LAYER_OPACITY,
@@ -48,7 +49,7 @@ import {
   localLayerId,
   LOCAL_LAYER_OBJECT_NAMES,
 } from "@/utils/localLayers";
-import { isSecuredLayerId } from "@/utils/securedLayers";
+import { isSecuredLayerId, SECURED_LAYERS } from "@/utils/securedLayers";
 import {
   shownFavourites,
   useSecuredSession,
@@ -561,6 +562,9 @@ export function LayersProvider({
       {/* Inside the provider: each follows its own row through the context. */}
       {LOCAL_LAYER_OBJECT_NAMES.map((objectName) => (
         <HostedLayer key={objectName} objectName={objectName} />
+      ))}
+      {SECURED_LAYERS.map((spec) => (
+        <SecuredLayer key={spec.objectName} spec={spec} />
       ))}
       <ImportedLayersProvider map={map}>{children}</ImportedLayersProvider>
     </LayersContext.Provider>

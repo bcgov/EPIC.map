@@ -6,6 +6,8 @@
  * gateway refuses CORS preflights, and a custom header would trigger one.
  */
 
+import { wmsGetMapUrl } from "@/utils/config";
+
 /** The host's SGW root as a comparable prefix, or null when it is absent or unusable. */
 export const normaliseSgwRoot = (url?: string | null): string | null => {
   if (!url) return null;
@@ -54,6 +56,10 @@ export interface SgwResponse {
 
 const workspaceUrl = (root: string, layer: SgwLayerRef) =>
   `${root}/${layer.workspace}`;
+
+/** GetMap tiles from the layer's workspace, named bare: SGW has no `pub:` namespace. */
+export const sgwWmsTileUrl = (root: string, layer: SgwLayerRef): string =>
+  wmsGetMapUrl(workspaceUrl(root, layer), layer.objectName);
 
 /** The layer's columns as JSON: the load-time access check, and the schema identify needs. */
 export const sgwSchemaUrl = (root: string, layer: SgwLayerRef): string =>
