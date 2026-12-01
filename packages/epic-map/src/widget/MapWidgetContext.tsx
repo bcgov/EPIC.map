@@ -27,6 +27,8 @@ export interface ResolvedMapWidgetConfig {
 export interface MapWidgetContextValue {
   /** Base URL of the EPIC.map API, as given by the host. */
   apiBaseUrl: string;
+  /** The SGW root restricted layers are drawn from, or null when the host gave none. */
+  secureGeoServerUrl: string | null;
   /**
    * This widget instance, for the life of the mount. Nothing identifying — it
    * only tells one map's requests from another's, so map-api can drop work for
