@@ -608,3 +608,9 @@ export const DEFAULT_PLACE_ZOOM = 12;
  * point can honestly support.
  */
 export const PROJECT_ZOOM = 11;
+
+/**
+ * How long a check of what the user may read on SGW is trusted. Grants change
+ * rarely; an expired session is caught by failing tiles, not by this.
+ */
+export const SGW_ACCESS_STALE_MS = 30 * 60 * 1000;

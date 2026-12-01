@@ -49,6 +49,10 @@ import {
   LOCAL_LAYER_OBJECT_NAMES,
 } from "@/utils/localLayers";
 import { isSecuredLayerId } from "@/utils/securedLayers";
+import {
+  shownFavourites,
+  useSecuredSession,
+} from "@/components/Layers/SecuredSessionContext";
 import { useMapWidget } from "@/widget/MapWidgetContext";
 
 interface LayersContextValue {
@@ -148,7 +152,7 @@ export function LayersProvider({
   const minZooms = useLayerMinZooms(appliedObjectNames);
 
   const {
-    favourites,
+    favourites: allFavourites,
     isPending: favouritesPending,
     error: favouritesError,
     pendingIds: favouritePendingIds,
@@ -157,6 +161,13 @@ export function LayersProvider({
     removeFavourite,
     moveFavourite,
   } = useFavouriteLayers();
+
+  // Secured rows appear once SGW says this user may read them.
+  const securedSession = useSecuredSession();
+  const favourites = useMemo(
+    () => shownFavourites(allFavourites, securedSession),
+    [allFavourites, securedSession],
+  );
 
   const {
     folders,
