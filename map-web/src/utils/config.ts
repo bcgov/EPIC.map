@@ -9,6 +9,7 @@ declare global {
       VITE_OIDC_AUTHORITY: string;
       VITE_CLIENT_ID: string;
       VITE_MAP_WIDGET_URL: string;
+      VITE_MAP_SGW_URL: string;
     };
   }
 }
@@ -42,6 +43,14 @@ const MAP_WIDGET_URL =
   import.meta.env.VITE_MAP_WIDGET_URL ||
   "http://127.0.0.1:5174";
 
+/**
+ * Root of DataBC's SiteMinder-protected GeoServer gateway, passed to the map as
+ * `secureGeoServerUrl` so it can draw restricted (IDIR) layers. The test
+ * gateway serves dev and test, the bare host prod. Unset, they are not offered.
+ */
+const MAP_SGW_URL =
+  window._env_?.VITE_MAP_SGW_URL || import.meta.env.VITE_MAP_SGW_URL || "";
+
 // The ops endpoints (healthz/readyz) sit outside the /api blueprint,
 // so they hang off the service root rather than the API url.
 const OPS_URL = `${API_URL.replace(/\/api\/?$/, "")}/ops`;
@@ -54,6 +63,8 @@ export const AppConfig = {
   appTitle: APP_TITLE,
   /** Entry point of the federated map remote. */
   mapWidgetEntry: `${MAP_WIDGET_URL.replace(/\/$/, "")}/remoteEntry.js`,
+  /** SGW root for restricted layers, or empty when this environment has none. */
+  mapSgwUrl: MAP_SGW_URL,
 };
 
 export const OidcConfig = {

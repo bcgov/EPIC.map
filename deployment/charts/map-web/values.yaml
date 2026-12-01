@@ -18,6 +18,10 @@ app:
   #
   # Must match app.url in deployment/charts/map-widget/values.yaml.
   mapWidgetUrl: https://map-widget-{{ .Release.Namespace }}.apps.gold.devops.gov.bc.ca
+  # SiteMinder gateway for restricted (IDIR) layers. Paired with the Keycloak
+  # environment's SiteMinder: dev and test sign in through the test one, so they
+  # use the test gateway. values.prod.yaml points at the bare host.
+  mapSgwUrl: https://test.apps.gov.bc.ca/ext/sgw
   env: dev
 
 image:
