@@ -6,7 +6,9 @@
  * gateway refuses CORS preflights, and a custom header would trigger one.
  */
 
-import { wmsGetMapUrl } from "@/utils/config";
+import type { Geometry, Position } from "geojson";
+import type { MapExtent } from "@/types";
+import { SGW_IDENTIFY_COUNT, wmsGetMapUrl } from "@/utils/config";
 
 /** The host's SGW root as a comparable prefix, or null when it is absent or unusable. */
 export const normaliseSgwRoot = (url?: string | null): string | null => {
@@ -191,4 +193,137 @@ export const probeSgwLayer = async (
     // A refused CORS answer or a dropped connection: nothing says whether the layer is readable.
     return { access: "unreachable", schema: null };
   }
+};
+
+/** The columns identify asks for: the layer's whitelist where it has one, else all it may read. */
+export const identifyProperties = (
+  schema: SgwSchema,
+  whitelist: readonly string[] | null,
+): string[] =>
+  whitelist
+    ? whitelist.filter((name) => schema.properties.includes(name))
+    : schema.properties;
+
+/** Features in a lon/lat box, attributes only: a consultation area's shape repeats per contact. */
+export const sgwIdentifyUrl = (
+  root: string,
+  layer: SgwLayerRef,
+  properties: readonly string[],
+  [west, south, east, north]: MapExtent,
+): string =>
+  `${workspaceUrl(root, layer)}?` +
+  new URLSearchParams({
+    service: "WFS",
+    version: "2.0.0",
+    request: "GetFeature",
+    typeNames: layer.objectName,
+    ...(properties.length > 0 && { propertyName: properties.join(",") }),
+    srsName: "EPSG:4326",
+    // GeoServer reads a bare EPSG:4326 as lon/lat, unlike the URN form.
+    bbox: `${west},${south},${east},${north},EPSG:4326`,
+    count: String(SGW_IDENTIFY_COUNT),
+    outputFormat: "application/json",
+  }).toString();
+
+/** One feature's shape in lon/lat, fetched only once it is selected. */
+export const sgwGeometryUrl = (
+  root: string,
+  layer: SgwLayerRef,
+  geometryProperty: string,
+  featureId: string,
+): string =>
+  `${workspaceUrl(root, layer)}?` +
+  new URLSearchParams({
+    service: "WFS",
+    version: "2.0.0",
+    request: "GetFeature",
+    typeNames: layer.objectName,
+    resourceId: featureId,
+    propertyName: geometryProperty,
+    srsName: "EPSG:4326",
+    outputFormat: "application/json",
+  }).toString();
+
+/** One feature as SGW's GeoJSON gives it. */
+export interface SgwFeature {
+  id: string | null;
+  properties: Record<string, unknown>;
+  geometry: Geometry | null;
+}
+
+/** What a WFS read came to: features, a lapsed session, or a failure. */
+export type SgwFeaturesAnswer =
+  { status: "ok"; features: SgwFeature[] } | { status: "expired" | "error" };
+
+/** Read a GeoJSON FeatureCollection, or null when it is not one. */
+export const parseSgwFeatures = (text: string): SgwFeature[] | null => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const features = (parsed as { features?: unknown })?.features;
+  if (!Array.isArray(features)) return null;
+  return features.map((feature: Record<string, unknown>) => ({
+    id: typeof feature?.id === "string" ? feature.id : null,
+    properties:
+      feature?.properties && typeof feature.properties === "object"
+        ? (feature.properties as Record<string, unknown>)
+        : {},
+    geometry: (feature?.geometry as Geometry | null | undefined) ?? null,
+  }));
+};
+
+/** Fetch and classify a WFS read; a lapsed session reads as such, never as empty. */
+export const fetchSgwFeatures = async (
+  url: string,
+  signal?: AbortSignal,
+): Promise<SgwFeaturesAnswer> => {
+  const response = await sgwFetch(url, signal);
+  if (isLogin(response)) return { status: "expired" };
+  if (response.status === 200 && response.contentType.includes("json")) {
+    const features = parseSgwFeatures(response.text);
+    if (features) return { status: "ok", features };
+  }
+  return { status: "error" };
+};
+
+const eachPosition = (geometry: Geometry, visit: (p: Position) => void) => {
+  switch (geometry.type) {
+    case "Point":
+      visit(geometry.coordinates);
+      break;
+    case "MultiPoint":
+    case "LineString":
+      geometry.coordinates.forEach(visit);
+      break;
+    case "MultiLineString":
+    case "Polygon":
+      geometry.coordinates.forEach((line) => line.forEach(visit));
+      break;
+    case "MultiPolygon":
+      geometry.coordinates.forEach((polygon) =>
+        polygon.forEach((ring) => ring.forEach(visit)),
+      );
+      break;
+    case "GeometryCollection":
+      geometry.geometries.forEach((part) => eachPosition(part, visit));
+      break;
+  }
+};
+
+/** A shape's extent as [west, south, east, north], or null for an empty one. */
+export const geometryBounds = (geometry: Geometry): MapExtent | null => {
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  eachPosition(geometry, ([x, y]) => {
+    west = Math.min(west, x);
+    south = Math.min(south, y);
+    east = Math.max(east, x);
+    north = Math.max(north, y);
+  });
+  return west === Infinity ? null : [west, south, east, north];
 };

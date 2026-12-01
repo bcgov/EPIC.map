@@ -4,7 +4,12 @@ import {
   classifyTiebreakResponse,
   normaliseSgwRoot,
   parseSgwSchema,
+  fetchSgwFeatures,
+  geometryBounds,
+  identifyProperties,
   probeSgwLayer,
+  sgwGeometryUrl,
+  sgwIdentifyUrl,
   sgwWmsTileUrl,
   type SgwResponse,
 } from "@/utils/sgw";
@@ -223,5 +228,112 @@ describe("sgwWmsTileUrl", () => {
 
   it("leaves MapLibre's bbox placeholder for it to fill", () => {
     expect(url.endsWith("&BBOX={bbox-epsg-3857}")).toBe(true);
+  });
+});
+
+describe("SGW identify", () => {
+  const ROOT = "https://test.apps.gov.bc.ca/ext/sgw";
+  const LAYER = {
+    objectName: "WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP",
+    workspace: "geo.allgov",
+    exclude: ["PRIVATE_CONTACT_COMMENT"],
+  };
+  const params = (url: string) => new URL(url).searchParams;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for the columns only, in lon/lat, inside the click's box", () => {
+    const url = sgwIdentifyUrl(
+      ROOT,
+      LAYER,
+      ["CNSLTN_AREA_GUID", "CONTACT_NAME"],
+      [-123.2, 49.2, -123.0, 49.3],
+    );
+
+    expect(url.startsWith(`${ROOT}/geo.allgov?`)).toBe(true);
+    expect(params(url).get("request")).toBe("GetFeature");
+    expect(params(url).get("propertyName")).toBe(
+      "CNSLTN_AREA_GUID,CONTACT_NAME",
+    );
+    expect(params(url).get("bbox")).toBe("-123.2,49.2,-123,49.3,EPSG:4326");
+    expect(params(url).get("srsName")).toBe("EPSG:4326");
+    expect(params(url).get("count")).toBe("100");
+  });
+
+  it("asks for one feature's shape by its id", () => {
+    const url = sgwGeometryUrl(ROOT, LAYER, "SHAPE", "PIP.f1");
+
+    expect(params(url).get("resourceId")).toBe("PIP.f1");
+    expect(params(url).get("propertyName")).toBe("SHAPE");
+  });
+
+  it("keeps a layer's whitelist to the columns the schema has", () => {
+    const schema = { geometryProperty: "SHAPE", properties: ["A", "B", "C"] };
+
+    expect(identifyProperties(schema, ["C", "A", "GONE"])).toEqual(["C", "A"]);
+    expect(identifyProperties(schema, null)).toEqual(["A", "B", "C"]);
+  });
+
+  it("reads features, a lapsed session, and anything else", async () => {
+    const reply = (r: Partial<SgwResponse>) =>
+      Promise.resolve({
+        type: r.type ?? "cors",
+        status: r.status ?? 200,
+        headers: { get: () => r.contentType ?? "application/json" },
+        text: () => Promise.resolve(r.text ?? ""),
+      });
+    const fetch = vi
+      .fn()
+      .mockReturnValueOnce(
+        reply({
+          text: JSON.stringify({
+            features: [{ id: "F.1", properties: { A: 1 }, geometry: null }],
+          }),
+        }),
+      )
+      .mockReturnValueOnce(reply({ type: "opaqueredirect", status: 0 }))
+      .mockReturnValueOnce(reply({ status: 500, contentType: "text/html" }));
+    vi.stubGlobal("fetch", fetch);
+
+    expect(await fetchSgwFeatures("u")).toEqual({
+      status: "ok",
+      features: [{ id: "F.1", properties: { A: 1 }, geometry: null }],
+    });
+    expect(await fetchSgwFeatures("u")).toEqual({ status: "expired" });
+    expect(await fetchSgwFeatures("u")).toEqual({ status: "error" });
+  });
+});
+
+describe("geometryBounds", () => {
+  it("spans every ring of a multipolygon", () => {
+    expect(
+      geometryBounds({
+        type: "MultiPolygon",
+        coordinates: [
+          [
+            [
+              [-125, 49],
+              [-124, 49],
+              [-124, 50],
+              [-125, 49],
+            ],
+          ],
+          [
+            [
+              [-121, 51],
+              [-120, 51],
+              [-120, 52],
+              [-121, 51],
+            ],
+          ],
+        ],
+      }),
+    ).toEqual([-125, 49, -120, 52]);
+  });
+
+  it("is null for an empty shape", () => {
+    expect(geometryBounds({ type: "MultiPoint", coordinates: [] })).toBeNull();
   });
 });

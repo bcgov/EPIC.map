@@ -630,3 +630,6 @@ export const SGW_SIGN_IN_POLL_MS = 2_000;
 
 /** How long a sign-in window is waited on before the notice offers it again. */
 export const SGW_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** Most features one secured layer answers a click with; consultation areas stack deep. */
+export const SGW_IDENTIFY_COUNT = 100;

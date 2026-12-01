@@ -20,6 +20,8 @@ export interface SecuredLayerSpec {
   grouping: "pip" | null;
   /** Columns never requested, even from a user allowed to read them. */
   exclude: readonly string[];
+  /** The only columns identify asks for, or null for every column the user may read. */
+  properties: readonly string[] | null;
   /** Column the popup names a feature by, or null to use the layer's name. */
   nameProperty: string | null;
   /** What one set of attributes is called in the pager. */
@@ -42,6 +44,22 @@ export const SECURED_LAYERS: readonly SecuredLayerSpec[] = [
     grouping: "pip",
     // Internal notes about a contact; never shown, so never fetched.
     exclude: ["PRIVATE_CONTACT_COMMENT"],
+    // What the hosted PIP ingests (source_select.sql): the popup's six fields and their keys.
+    properties: [
+      "CNSLTN_AREA_GUID",
+      "CNSLTN_AREA_NAME",
+      "CNSLTN_AREA_MAPSOURCE",
+      "CONTACT_TYPE",
+      "CONTACT_GUID",
+      "ORGANIZATION_TYPE",
+      "CONTACT_ORGANIZATION_NAME",
+      "CONTACT_NAME",
+      "CONTACT_ADDRESS",
+      "CONTACT_CITY",
+      "CONTACT_PROVINCE",
+      "CONTACT_POSTAL_CODE",
+      "CONTACT_PHONE_NUMBER",
+    ],
     nameProperty: "CNSLTN_AREA_NAME",
     recordNoun: "Nation",
     minZoom: null,
@@ -54,6 +72,7 @@ export const SECURED_LAYERS: readonly SecuredLayerSpec[] = [
     workspace: "geo.allgov",
     grouping: null,
     exclude: [],
+    properties: null,
     nameProperty: null,
     recordNoun: "Record",
     minZoom: null,
@@ -65,6 +84,7 @@ export const SECURED_LAYERS: readonly SecuredLayerSpec[] = [
     workspace: "geo.allgov",
     grouping: null,
     exclude: [],
+    properties: null,
     nameProperty: null,
     recordNoun: "Record",
     minZoom: null,
