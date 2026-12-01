@@ -5,7 +5,8 @@ from map_api.exceptions import BadRequestError, UnprocessableEntityError
 from map_api.models.user_favourite_folder import UserFavouriteFolder as UserFavouriteFolderModel
 from map_api.models.user_favourite_layer import UserFavouriteLayer as UserFavouriteLayerModel
 from map_api.services.local_layer_service import LOCAL_LAYERS, PIP_OBJECT_NAME, is_hidden
-from map_api.utils.constant import LAYER_SOURCE_LOCAL, MAX_FAVOURITE_LAYERS
+from map_api.services.registry_service import enabled_secured_layers, is_secured_hidden
+from map_api.utils.constant import LAYER_SOURCE_LOCAL, LAYER_SOURCE_SGW, MAX_FAVOURITE_LAYERS
 
 # Hosted layers every user gets a favourite of, and the name it is listed under.
 #
@@ -37,13 +38,16 @@ class UserFavouriteLayerService:
     def list_favourites(cls, user_id: int) -> list:
         """Return this user's favourites, in the order they chose.
 
-        The hosted layers are seeded here rather than when the user is
+        The hosted and secured layers are seeded here rather than when the user is
         provisioned: this is the one call every client makes before showing the
         panel, so a layer added to the set later reaches users who already exist.
         """
         for object_name, display_name in SEEDED_LOCAL_FAVOURITES.items():
             if not is_hidden(object_name):
-                UserFavouriteLayerModel.ensure_local(user_id, object_name, display_name)
+                UserFavouriteLayerModel.ensure_seeded(user_id, LAYER_SOURCE_LOCAL, object_name, display_name)
+        # Reversed: each new seed lands on top, so the panel reads in SGW_LAYERS order.
+        for object_name, display_name in reversed(enabled_secured_layers().items()):
+            UserFavouriteLayerModel.ensure_seeded(user_id, LAYER_SOURCE_SGW, object_name, display_name)
         return cls._shown(UserFavouriteLayerModel.find_by_user(user_id))
 
     @classmethod
@@ -112,6 +116,8 @@ class UserFavouriteLayerService:
 
     @staticmethod
     def _is_hidden(favourite) -> bool:
+        if favourite.source == LAYER_SOURCE_SGW:
+            return is_secured_hidden(favourite.object_name)
         return favourite.source == LAYER_SOURCE_LOCAL and is_hidden(favourite.object_name)
 
     @classmethod
