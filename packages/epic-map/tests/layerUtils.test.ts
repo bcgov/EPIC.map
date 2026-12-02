@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { CatalogueLayer } from "@/api/useCatalogueSearch";
 import {
   hideOutlineLayer,
   importedLayerIdOf,
   importedStyleLayerIds,
+  rasterLayerIdOfSource,
+  refreshRasterLayer,
   removeImportedLayer,
   setImportedLayerOpacity,
   setImportedLayerVisibility,
@@ -12,6 +14,7 @@ import {
   setOutlineLayerMaxZoom,
   setWmsLayerMinZoom,
   showOutlineLayer,
+  showRasterLayer,
   showWmsLayer,
   withoutFavourites,
 } from "@/components/Layers/layerUtils";
@@ -467,5 +470,79 @@ describe("withoutFavourites", () => {
 
   it("keeps every layer when none is a favourite", () => {
     expect(withoutFavourites(enabled, new Set(["cat-z"]))).toEqual(enabled);
+  });
+});
+
+describe("showRasterLayer", () => {
+  const SGW_TILES =
+    "https://test.apps.gov.bc.ca/ext/sgw/geo.allgov" +
+    "?SERVICE=WMS&BBOX={bbox-epsg-3857}";
+
+  it("draws the given tiles from the given zoom, with no outline", () => {
+    const { map, added, sources, fire } = fakeMap();
+
+    showRasterLayer(map, "sgw-WHSE_X.Y", SGW_TILES, 60, 3);
+    fire("styledata");
+
+    expect(sources).toEqual([
+      { type: "raster", tiles: [SGW_TILES], tileSize: WMS_TILE_SIZE_PX },
+    ]);
+    expect(added).toHaveLength(1);
+    expect(added[0].minzoom).toBe(3);
+  });
+
+  it("leaves catalogue layers on openmaps at the WMS floor", () => {
+    const { map, added, sources, fire } = fakeMap();
+
+    showWmsLayer(map, layer, 100);
+    fire("styledata");
+
+    expect(sources[0].tiles?.[0]).toContain(
+      `openmaps.gov.bc.ca/geo/pub/${layer.objectName}/ows?`,
+    );
+    expect(added[0].minzoom).toBe(WMS_MIN_ZOOM);
+  });
+});
+
+describe("refreshRasterLayer", () => {
+  const readyMap = (sourceIds: string[]) => {
+    const refreshTiles = vi.fn();
+    const map = {
+      isStyleLoaded: () => true,
+      getSource: (id: string) => (sourceIds.includes(id) ? {} : undefined),
+      refreshTiles,
+    } as unknown as MapLibreMap;
+    return { map, refreshTiles };
+  };
+
+  it("refetches a drawn raster's tiles", () => {
+    const sourceId = "epic-wms-src-sgw-WHSE_X.Y";
+    const { map, refreshTiles } = readyMap([sourceId]);
+
+    refreshRasterLayer(map, "sgw-WHSE_X.Y");
+
+    expect(refreshTiles).toHaveBeenCalledWith(sourceId);
+  });
+
+  it("does nothing for a raster never drawn", () => {
+    const { map, refreshTiles } = readyMap([]);
+
+    refreshRasterLayer(map, "sgw-WHSE_X.Y");
+
+    expect(refreshTiles).not.toHaveBeenCalled();
+  });
+});
+
+describe("rasterLayerIdOfSource", () => {
+  it("reads the panel id back out of a raster source", () => {
+    expect(rasterLayerIdOfSource("epic-wms-src-sgw-WHSE_X.Y")).toBe(
+      "sgw-WHSE_X.Y",
+    );
+  });
+
+  it("returns null for any other source", () => {
+    expect(rasterLayerIdOfSource("epic-local-src-WHSE_X.Y")).toBeNull();
+    expect(rasterLayerIdOfSource("epic-wms-src-")).toBeNull();
+    expect(rasterLayerIdOfSource("basemap")).toBeNull();
   });
 });

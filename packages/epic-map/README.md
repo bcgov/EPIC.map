@@ -328,14 +328,50 @@ expiry, found your `azp` on the allowlist, and returned the user's map-db record
 401 means one of those failed — usually step 1 above. A 403 means the token is
 genuine but the user is not entitled to this application.
 
+## Restricted (IDIR) layers
+
+Some warehouse layers are not on openmaps: they are IDIR-protected, or granted to
+named users. DataBC serves them from a SiteMinder-protected GeoServer gateway (SGW),
+and the widget reads them **in the browser, with the user's own SiteMinder session**.
+A Keycloak sign-in with `kc_idp_hint: idir` goes through SiteMinder and leaves that
+session cookie on `.gov.bc.ca`. The widget never sees the cookie; the browser sends it.
+
+To offer them, a host:
+
+- passes `secureGeoServerUrl`: `https://test.apps.gov.bc.ca/ext/sgw` against dev or
+  test Keycloak, `https://apps.gov.bc.ca/ext/sgw` against prod. Each pairs with the
+  SiteMinder its Keycloak signs in through.
+- is served from `*.gov.bc.ca`, so the cookie is first-party. From `localhost` it
+  may not be sent at all.
+- allows that root in its CSP `connect-src` and `img-src`. Tiles are fetched, not
+  loaded as images, so `connect-src` is the one that matters.
+- signs users in with IDIR through SiteMinder (`idir`, not `azureidir`).
+
+What happens then:
+
+- map-api gives every user a locked favourite for each layer in its `SGW_LAYERS`.
+  The widget asks SGW once per load which of those this user may read, and hides
+  the rest; SGW reports a layer the user lacks as unknown.
+- Turned on, a layer draws as SGW's own WMS image with an opacity slider. A click
+  reads its attributes from SGW. What's here, Select area and zoom-to-layer do not
+  cover these layers yet; map-api cannot see them.
+- When the SiteMinder session lapses, the layer's tiles fail and the map says so,
+  with a **Sign in again** link. That opens SiteMinder's login in a pop-up, and the
+  tiles reload once the session is back. There is no keepalive.
+
+Without `secureGeoServerUrl`, none of this happens: the rows stay hidden and SGW is
+never asked.
+
 ## What the widget does not do
 
 Deliberate omissions. Each one is your application's job:
 
 - **No authentication.** There is no `keycloak-js`, no `react-oidc-context`, no OIDC
   client of any kind — in any dependency block. The widget never reads
-  `localStorage`, `sessionStorage` or cookies, and never redirects to a login page:
-  it renders inside your tab, and navigating away would destroy your page state. It
+  `localStorage`, `sessionStorage` or cookies, and never redirects your tab to a login
+  page: it renders inside your tab, and navigating away would destroy your page state.
+  (Restricted layers are the one place a login appears, and only in a pop-up the user
+  opens; see [Restricted (IDIR) layers](#restricted-idir-layers).) It
   calls `getAccessToken()`, and on failure calls `onError` with `kind: "auth"`. What
   that means for the user is your decision. It does read the `name` and
   `preferred_username` claims out of that token to display who is signed in — the
@@ -360,6 +396,7 @@ Deliberate omissions. Each one is your application's job:
 | `projectId` | `string` | no | Restrict the map to one project |
 | `initialExtent` | `[number, number, number, number]` | no | `[west, south, east, north]`, WGS84 degrees |
 | `basemapStyles` | `MapBasemapStyles` | no | Style URLs replacing either basemap — see [Basemaps](#basemaps) |
+| `secureGeoServerUrl` | `string` | no | Root of DataBC's SiteMinder gateway, for restricted layers; see [Restricted (IDIR) layers](#restricted-idir-layers) |
 | `height` | `string \| number` | no | Defaults to `"100%"`. A number is pixels |
 | `onFeatureSelect` | `(feature: MapFeature) => void` | no | User selected a feature |
 | `onError` | `(error: MapWidgetError) => void` | no | `kind` is `auth`, `network`, `request`, `server` or `unknown` |

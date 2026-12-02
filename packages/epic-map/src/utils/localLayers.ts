@@ -47,6 +47,20 @@ export interface HostedLayerSpec {
 export const PIP_OBJECT_NAME = "WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP";
 export const EAO_OBJECT_NAME = "EAO.PROJECT_DATA";
 
+/** PIP's catalogue page, shared by the hosted and the SGW copy. */
+export const PIP_METADATA_URL =
+  "https://catalogue.data.gov.bc.ca/dataset/" +
+  "profiles-of-indigenous-people-pip-first-nation-consultation-areas";
+
+/** The warehouse's own words for PIP, as its catalogue page says them. */
+export const PIP_DESCRIPTION =
+  "This layer geographically depicts, as understood by the Province, " +
+  "where a First Nation has treaty or established or is asserting " +
+  "aboriginal rights or title. It identifies geographically where the " +
+  "duty to consult with First Nations may be triggered, based on where " +
+  "the Crown has knowledge of an asserted or established aboriginal or " +
+  "treaty right.";
+
 /** Every layer served from map-api rather than from openmaps. */
 export const HOSTED_LAYERS: readonly HostedLayerSpec[] = [
   {
@@ -56,18 +70,8 @@ export const HOSTED_LAYERS: readonly HostedLayerSpec[] = [
     keyProperty: "cnsltn_area_guid",
     nameProperty: "cnsltn_area_name",
     recordNoun: "Nation",
-    metadataUrl:
-      "https://catalogue.data.gov.bc.ca/dataset/" +
-      "profiles-of-indigenous-people-pip-first-nation-consultation-areas",
-    // The warehouse's own words for the layer, which is what the catalogue page
-    // the link above opens says.
-    description:
-      "This layer geographically depicts, as understood by the Province, " +
-      "where a First Nation has treaty or established or is asserting " +
-      "aboriginal rights or title. It identifies geographically where the " +
-      "duty to consult with First Nations may be triggered, based on where " +
-      "the Crown has knowledge of an asserted or established aboriginal or " +
-      "treaty right.",
+    metadataUrl: PIP_METADATA_URL,
+    description: PIP_DESCRIPTION,
   },
   {
     objectName: EAO_OBJECT_NAME,

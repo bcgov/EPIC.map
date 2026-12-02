@@ -86,6 +86,9 @@ epicPublic:
 # Serves the hosted PIP layer; environments opt in.
 showPipLayer: false
 
+# Secured layers drawn from SGW, comma-separated object names; environments opt in.
+sgwLayers: ""
+
 # A rollout surges a second pod before dropping the old one. Environments with
 # quota headroom keep that; see values.dev.yaml for the namespace that doesn't.
 rollout:

@@ -12,8 +12,19 @@ const retryProjects = vi.fn();
 
 const filters = { noMatches: false, loadFailed: false };
 
+const signIn = vi.fn();
+const recheck = vi.fn();
+const session = {
+  problem: null as "expired" | "unreachable" | null,
+  signingIn: false,
+  popupBlocked: false,
+};
+
 vi.mock("@/components/Filters/FiltersContext", () => ({
   useFilters: () => ({ ...filters, clearFilters, retryProjects }),
+}));
+vi.mock("@/components/Layers/SecuredSessionContext", () => ({
+  useSecuredSession: () => ({ ...session, signIn, recheck }),
 }));
 
 const { default: MapMessage } = await import(
@@ -25,6 +36,11 @@ beforeEach(() => {
   retryProjects.mockClear();
   filters.noMatches = false;
   filters.loadFailed = false;
+  signIn.mockClear();
+  recheck.mockClear();
+  session.problem = null;
+  session.signingIn = false;
+  session.popupBlocked = false;
 });
 afterEach(cleanup);
 
@@ -84,5 +100,57 @@ describe("which message is shown", () => {
     filters.loadFailed = true;
     render(<MapMessage />);
     expect(screen.getByRole("status")).toBeDefined();
+  });
+});
+
+describe("the restricted layers' notice", () => {
+  it("offers to sign in again when the IDIR session has ended", async () => {
+    session.problem = "expired";
+    render(<MapMessage />);
+
+    expect(screen.getByText("Your IDIR session has ended")).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+
+    expect(signIn).toHaveBeenCalled();
+  });
+
+  it("outranks the project messages", () => {
+    session.problem = "expired";
+    filters.loadFailed = true;
+    filters.noMatches = true;
+    render(<MapMessage />);
+
+    expect(screen.getByText("Your IDIR session has ended")).toBeDefined();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    expect(screen.queryByText(/No projects match/)).toBeNull();
+  });
+
+  it("asks for pop-ups when the browser blocked the sign-in window", () => {
+    session.problem = "expired";
+    session.popupBlocked = true;
+    render(<MapMessage />);
+
+    expect(screen.getByText("Allow pop-ups to sign in again")).toBeDefined();
+  });
+
+  it("keeps signing in on offer while the window is open, to reopen a closed one", async () => {
+    session.problem = "expired";
+    session.signingIn = true;
+    render(<MapMessage />);
+
+    expect(screen.getByText("Sign in in the window that opened")).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+
+    expect(signIn).toHaveBeenCalled();
+  });
+
+  it("offers a retry when SGW could not be reached", async () => {
+    session.problem = "unreachable";
+    render(<MapMessage />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(recheck).toHaveBeenCalled();
+    expect(retryProjects).not.toHaveBeenCalled();
   });
 });

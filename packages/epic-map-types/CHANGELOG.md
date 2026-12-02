@@ -5,6 +5,13 @@ copy someone vendored can be identified.
 
 ## Unreleased
 
+### Added `secureGeoServerUrl`
+
+An optional root for DataBC's SiteMinder-protected GeoServer gateway, e.g.
+`https://apps.gov.bc.ca/ext/sgw`. With it the map offers restricted (IDIR)
+warehouse layers, drawn with the user's own SiteMinder session. Without it they
+are not offered, so an existing host is unaffected.
+
 ### No longer published to a registry
 
 The contract is no longer an npm package host teams install. The widget's build

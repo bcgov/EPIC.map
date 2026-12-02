@@ -22,6 +22,7 @@ import type { RequestParameters } from "maplibre-gl";
 export const createTileRequestAuthorizer = (
   apiBaseUrl: string,
   getAccessToken: () => Promise<string>,
+  sgwRoot: string | null = null,
 ) => {
   // Compared as a prefix: a trailing slash would make every real URL fail the
   // test and go out unauthenticated.
@@ -30,6 +31,11 @@ export const createTileRequestAuthorizer = (
   return (
     url: string,
   ): RequestParameters | Promise<RequestParameters> | undefined => {
+    // Checked first so an SGW URL can never carry the token. Cookie only, no headers: SGW refuses preflights.
+    if (sgwRoot && isApiRequest(sgwRoot, url)) {
+      return { url, credentials: "include" };
+    }
+
     // `undefined` tells MapLibre to send the request exactly as it intended.
     if (!isApiRequest(base, url)) return undefined;
 

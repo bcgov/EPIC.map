@@ -117,7 +117,7 @@ export interface MetaDataRow {
 }
 
 /** One record from a warehouse feature's columns, labelled for reading. */
-const recordFromProperties = (
+export const recordFromProperties = (
   properties: readonly FeatureAttribute[],
 ): MetaDataRecord => ({
   id: "0",
@@ -135,7 +135,7 @@ const recordFromProperties = (
  * what shows the Retry. Nothing else about it is known - that is the problem it
  * is reporting.
  */
-const errorFeature = (layer: MetaDataLayer): MetaDataFeatureEntry => ({
+export const errorFeature = (layer: MetaDataLayer): MetaDataFeatureEntry => ({
   key: `${layer.id}-error`,
   name: layer.name,
   records: [],

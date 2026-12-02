@@ -3,6 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CatalogueLayer } from "@/api/useCatalogueSearch";
 import { CATALOGUE_DATASET_URL } from "@/utils/config";
 import { hostedLayer, localLayerId } from "@/utils/localLayers";
+import {
+  SGW_SOURCE,
+  securedLayerByName,
+  securedLayerId,
+} from "@/utils/securedLayers";
 import { isPendingId, nextPendingId } from "@/api/pendingIds";
 import { epicMapQueryKey } from "@/utils/queryKeys";
 import { useMapWidget } from "@/widget/MapWidgetContext";
@@ -54,21 +59,39 @@ const NO_FAVOURITES: readonly FavouriteLayer[] = [];
  */
 const isHosted = (row: FavouriteLayerResponse) => row.source === "local";
 
+/** A restricted layer drawn from SGW, addressed and described by its own registry. */
+const isSecured = (row: FavouriteLayerResponse) => row.source === SGW_SOURCE;
+
+/** A row this widget can do something with; an SGW layer it has no spec for is not. */
+export const isUsableFavourite = (row: FavouriteLayerResponse) =>
+  !isSecured(row) || Boolean(securedLayerByName(row.object_name));
+
+const favouriteLayerId = (row: FavouriteLayerResponse): string => {
+  if (isSecured(row)) return securedLayerId(row.object_name);
+  if (isHosted(row)) return localLayerId(row.object_name);
+  return `cat-${row.package_id}`;
+};
+
 export const toFavouriteLayer = (
   row: FavouriteLayerResponse,
 ): FavouriteLayer => {
-  const hosted = isHosted(row) ? hostedLayer(row.object_name) : undefined;
+  const given = isSecured(row)
+    ? securedLayerByName(row.object_name)
+    : isHosted(row)
+      ? hostedLayer(row.object_name)
+      : undefined;
+  const fromRegistry = isSecured(row) || isHosted(row);
 
   return {
-    id: isHosted(row) ? localLayerId(row.object_name) : `cat-${row.package_id}`,
+    id: favouriteLayerId(row),
     packageId: row.package_id,
     objectName: row.object_name,
     name: row.display_name,
     lastUpdated: row.last_updated ?? "",
-    // A hosted layer describes itself from the registry; the row is the fallback.
-    description: (hosted?.description ?? row.description) ?? null,
-    metadataUrl: isHosted(row)
-      ? hosted?.metadataUrl ?? null
+    // A given layer describes itself from its registry; the row is the fallback.
+    description: (given?.description ?? row.description) ?? null,
+    metadataUrl: fromRegistry
+      ? given?.metadataUrl ?? null
       : `${CATALOGUE_DATASET_URL}/${row.package_id}`,
     favouriteId: row.id,
     folderId: row.folder_id ?? null,
@@ -121,7 +144,7 @@ export const useFavouriteLayers = () => {
       // A row starred before details were stored has none, so keep what the
       // catalogue gave.
       const known = new Map(readCache().map((entry) => [entry.id, entry]));
-      return response.data.map((row) => {
+      return response.data.filter(isUsableFavourite).map((row) => {
         const layer = toFavouriteLayer(row);
         const seen = known.get(layer.id);
         if (!seen) return layer;

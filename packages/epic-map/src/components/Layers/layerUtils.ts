@@ -90,10 +90,22 @@ export const showWmsLayer = (
 ) => {
   const { objectName } = layer;
   if (!objectName) return;
+  showRasterLayer(map, layer.id, wmsTileUrl(objectName), opacity, WMS_MIN_ZOOM);
+};
 
+/**
+ * Draw a WMS raster under the panel's id, or reveal it if already drawn.
+ */
+export const showRasterLayer = (
+  map: MapLibreMap,
+  layerId: string,
+  tileUrl: string,
+  opacity: number,
+  minZoom: number,
+) => {
   whenStyleReady(map, () => {
-    const source = wmsSourceId(layer.id);
-    const raster = wmsRasterId(layer.id);
+    const source = wmsSourceId(layerId);
+    const raster = wmsRasterId(layerId);
 
     if (map.getLayer(raster)) {
       map.setLayoutProperty(raster, "visibility", "visible");
@@ -104,7 +116,7 @@ export const showWmsLayer = (
     if (!map.getSource(source)) {
       map.addSource(source, {
         type: "raster",
-        tiles: [wmsTileUrl(objectName)],
+        tiles: [tileUrl],
         tileSize: WMS_TILE_SIZE_PX,
       });
     }
@@ -113,10 +125,26 @@ export const showWmsLayer = (
       id: raster,
       type: "raster",
       source,
-      minzoom: WMS_MIN_ZOOM,
+      minzoom: minZoom,
       paint: { "raster-opacity": toRasterOpacity(opacity) },
     });
   });
+};
+
+/** Fetch a raster's tiles again, including failed ones, e.g. once a session is back. */
+export const refreshRasterLayer = (map: MapLibreMap, layerId: string) => {
+  whenStyleReady(map, () => {
+    const source = wmsSourceId(layerId);
+    if (map.getSource(source)) map.refreshTiles(source);
+  });
+};
+
+/** The panel id a raster source was added under, or null for any other source. */
+export const rasterLayerIdOfSource = (sourceId: string): string | null => {
+  const prefix = wmsSourceId("");
+  return sourceId.startsWith(prefix) && sourceId.length > prefix.length
+    ? sourceId.slice(prefix.length)
+    : null;
 };
 
 /**

@@ -15,3 +15,31 @@
 
 Entitlement is read from Postgres, never from the Redis catalogue index.
 """
+from flask import current_app
+
+from map_api.services.local_layer_service import PIP_OBJECT_NAME
+
+# Secured warehouse layers the widget draws from SGW, and the name each is listed under.
+SECURED_LAYERS = {
+    PIP_OBJECT_NAME: 'Profiles of Indigenous People (PIP) - First Nation Consultation Areas',
+    'WHSE_HUMAN_CULTURAL_ECONOMIC.FN_TERRITORIAL_WS_ZONES_SP': 'First Nation Territorial Zones',
+    'WHSE_ARCHAEOLOGY.RAAD_TFM_SITE': 'RAAD Archaeological Sites',
+}
+
+
+def validate_secured_layers(names: list) -> None:
+    """Refuse an SGW_LAYERS name the registry does not know, so a typo fails at start-up."""
+    unknown = [name for name in names if name not in SECURED_LAYERS]
+    if unknown:
+        raise ValueError(f'SGW_LAYERS names unknown layers: {", ".join(unknown)}')
+
+
+def enabled_secured_layers() -> dict:
+    """Return the secured layers switched on here, with display names, in SGW_LAYERS order."""
+    names = current_app.config.get('SGW_LAYERS') or []
+    return {name: SECURED_LAYERS[name] for name in names if name in SECURED_LAYERS}
+
+
+def is_secured_hidden(object_name: str) -> bool:
+    """Whether this secured layer is switched off here."""
+    return object_name not in enabled_secured_layers()
