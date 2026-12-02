@@ -198,13 +198,41 @@ describe("SGW access checks", () => {
       expect(fetch.mock.calls[1][0]).toContain("request=GetFeature");
     });
 
-    it("reads a failed fetch as unreachable", async () => {
+    it("reads an answer CORS blocked as a lapsed session", async () => {
+      // SiteMinder's login redirect: no CORS headers, but the gateway answered.
+      const fetch = vi.fn((_url: string, init: RequestInit) =>
+        init.mode === "no-cors"
+          ? Promise.resolve(response(answer({ type: "opaque", status: 0 })))
+          : Promise.reject(new TypeError("cors")),
+      );
+      vi.stubGlobal("fetch", fetch);
+
+      expect((await probeSgwLayer(ROOT, PIP)).access).toBe("expired");
+      const [url, init] = fetch.mock.calls[1];
+      expect(url).toContain("request=DescribeFeatureType");
+      expect(init).toMatchObject({ mode: "no-cors", credentials: "include" });
+      expect(init).not.toHaveProperty("headers");
+    });
+
+    it("reads no answer at all as unreachable", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn(() => Promise.reject(new TypeError("cors"))),
+        vi.fn(() => Promise.reject(new TypeError("offline"))),
       );
 
       expect((await probeSgwLayer(ROOT, PIP)).access).toBe("unreachable");
+    });
+
+    it("asks once when told not to check for a lapse", async () => {
+      const fetch = vi.fn(() => Promise.reject(new TypeError("cors")));
+      vi.stubGlobal("fetch", fetch);
+
+      const result = await probeSgwLayer(ROOT, PIP, undefined, {
+        checkLapse: false,
+      });
+
+      expect(result.access).toBe("unreachable");
+      expect(fetch).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -77,7 +77,11 @@ export const useSecuredFeatures = (
         const answer = await fetchSgwFeatures(
           sgwIdentifyUrl(root as string, spec, properties, box as MapExtent),
           signal,
-        );
+        ).catch((error: unknown) => {
+          // A lapsed session's login is unreadable cross-origin, so it fails as a network error.
+          if (!signal.aborted) recheckLayer(layerId);
+          throw error;
+        });
         if (answer.status === "ok") return answer.features;
         if (answer.status === "expired") {
           recheckLayer(layerId);

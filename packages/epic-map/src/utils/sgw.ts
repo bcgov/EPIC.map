@@ -91,7 +91,7 @@ export const sgwTiebreakUrl = (root: string, layer: SgwLayerRef): string =>
     outputFormat: "application/json",
   }).toString();
 
-/** GET with the session cookie, no headers, and redirects left visible so a login reads as one. */
+/** GET with the session cookie, no headers, and redirects left visible in case a login carries CORS. */
 export const sgwFetch = async (
   url: string,
   signal?: AbortSignal,
@@ -177,15 +177,25 @@ export const classifyTiebreakResponse = (response: SgwResponse): SgwAccess => {
   return "unreachable";
 };
 
+/** Whether SGW answered at all; an opaque request resolves for any answer, readable or not. */
+const sgwAnswered = (url: string, signal?: AbortSignal): Promise<boolean> =>
+  fetch(url, { mode: "no-cors", credentials: "include", signal }).then(
+    () => true,
+    () => false,
+  );
+
 /** Work out what the session can do with a layer, and its schema when it can read it. */
 export const probeSgwLayer = async (
   root: string,
   layer: SgwLayerRef,
   signal?: AbortSignal,
+  // The sign-in poll only waits for ok, so it skips the extra request.
+  { checkLapse = true }: { checkLapse?: boolean } = {},
 ): Promise<SgwAccessResult> => {
+  const url = sgwSchemaUrl(root, layer);
   try {
     const first = classifySchemaResponse(
-      await sgwFetch(sgwSchemaUrl(root, layer), signal),
+      await sgwFetch(url, signal),
       layer.exclude,
     );
     if (first) return first;
@@ -195,8 +205,10 @@ export const probeSgwLayer = async (
     return { access, schema: null };
   } catch (error) {
     if (signal?.aborted) throw error;
-    // A refused CORS answer or a dropped connection: nothing says whether the layer is readable.
-    return { access: "unreachable", schema: null };
+    // SiteMinder's login redirect has no CORS headers, so a lapsed session fails like a dropped connection.
+    const lapsed = checkLapse && (await sgwAnswered(url, signal));
+    if (signal?.aborted) throw error;
+    return { access: lapsed ? "expired" : "unreachable", schema: null };
   }
 };
 
