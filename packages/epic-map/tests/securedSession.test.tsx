@@ -26,13 +26,22 @@ vi.mock("@/api/useFavouriteLayers", () => ({
   useFavouriteLayers: () => ({ favourites: state.favourites }),
 }));
 
+type ProbeOptions = { checkLapse?: boolean };
 const probe =
   vi.fn<
-    (root: string, layer: { objectName: string }) => Promise<SgwAccessResult>
+    (
+      root: string,
+      layer: { objectName: string },
+      options?: ProbeOptions,
+    ) => Promise<SgwAccessResult>
   >();
 vi.mock("@/utils/sgw", () => ({
-  probeSgwLayer: (root: string, layer: { objectName: string }) =>
-    probe(root, layer),
+  probeSgwLayer: (
+    root: string,
+    layer: { objectName: string },
+    _signal: AbortSignal,
+    options?: ProbeOptions,
+  ) => probe(root, layer, options),
   sgwSchemaUrl: (root: string, layer: { objectName: string }) =>
     `${root}/schema/${layer.objectName}`,
 }));
@@ -64,6 +73,9 @@ function Probe() {
       </p>
       <button type="button" onClick={session.signIn}>
         sign in
+      </button>
+      <button type="button" onClick={session.recheck}>
+        try again
       </button>
       <button type="button" onClick={() => session.setActive(pip.id, true)}>
         activate
@@ -230,6 +242,32 @@ describe("after the first check", () => {
     expect(probe).toHaveBeenCalledTimes(2);
   });
 
+  it("refetches drawn tiles once a recheck has its answer", async () => {
+    state.favourites = [pip];
+    renderSession();
+    await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "ok" }));
+    const answers: (() => void)[] = [];
+    probe.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          answers.push(() =>
+            resolve({
+              access: "ok",
+              schema: { geometryProperty: "SHAPE", properties: [] },
+            }),
+          ),
+        ),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "try again" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(stateShown().reloadKey).toBe(0);
+
+    act(() => answers[0]());
+
+    await waitFor(() => expect(stateShown().reloadKey).toBe(1));
+  });
+
   it("names an expired layer as the problem only once it is on the map", async () => {
     state.favourites = [pip];
     probe.mockResolvedValue({ access: "expired", schema: null });
@@ -286,7 +324,15 @@ describe("signing in again", () => {
 
     await waitFor(() => expect(popup.close).toHaveBeenCalled());
     await waitFor(() => expect(accessShown()).toEqual({ [pip.id]: "ok" }));
-    expect(stateShown()).toMatchObject({ signingIn: false, reloadKey: 1 });
+    await waitFor(() =>
+      expect(stateShown()).toMatchObject({ signingIn: false, reloadKey: 1 }),
+    );
+    // The poll waits for ok, so it never asks the gateway the extra question.
+    expect(probe).toHaveBeenCalledWith(
+      ROOT,
+      expect.objectContaining({ objectName: PIP_OBJECT_NAME }),
+      { checkLapse: false },
+    );
   });
 
   it("reopens the same window and waits afresh when asked again mid-wait", async () => {
@@ -308,7 +354,9 @@ describe("signing in again", () => {
     sessionBack.value = true;
 
     await waitFor(() => expect(popup.close).toHaveBeenCalled());
-    expect(stateShown()).toMatchObject({ signingIn: false, reloadKey: 1 });
+    await waitFor(() =>
+      expect(stateShown()).toMatchObject({ signingIn: false, reloadKey: 1 }),
+    );
   });
 
   it("gives a second attempt its own deadline", async () => {

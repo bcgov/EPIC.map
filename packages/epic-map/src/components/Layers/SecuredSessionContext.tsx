@@ -59,9 +59,9 @@ export interface SecuredSessionValue {
   signingIn: boolean;
   /** The browser refused to open the sign-in window. */
   popupBlocked: boolean;
-  /** Bumped when a sign-in brings the session back, so drawn layers refetch tiles. */
+  /** Bumped after each recheck, sign-in included, so drawn layers refetch tiles. */
   reloadKey: number;
-  /** Ask SGW again about every secured layer. */
+  /** Ask SGW again about every secured layer, then refetch drawn tiles. */
   recheck: () => void;
   /** Ask SGW again about one layer, at most once per SGW_RECHECK_MS. */
   recheckLayer: (layerId: string) => void;
@@ -176,8 +176,12 @@ export function SecuredSessionProvider({
     return next;
   }, [layers, answers]);
 
+  const [reloadKey, setReloadKey] = useState(0);
+  // Then refetch drawn tiles: those that failed while access was in doubt stay blank otherwise.
   const recheck = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: SGW_QUERY_KEY });
+    void queryClient
+      .invalidateQueries({ queryKey: SGW_QUERY_KEY })
+      .then(() => setReloadKey((key) => key + 1));
   }, [queryClient]);
 
   // Every failing tile reports, so one layer is asked about once a window, not once a tile.
@@ -238,7 +242,6 @@ export function SecuredSessionProvider({
   // Bumped per click, so signing in again restarts the wait with a fresh deadline.
   const [signInAttempt, setSignInAttempt] = useState(0);
   const [popupBlocked, setPopupBlocked] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
   const popup = useRef<Window | null>(null);
   const signInLayer = useRef<SecuredLayerSpec | null>(null);
 
@@ -288,7 +291,6 @@ export function SecuredSessionProvider({
         } catch {
           // Already closed, or no longer ours to close.
         }
-        setReloadKey((key) => key + 1);
         recheck();
       }
       popup.current = null;
@@ -302,9 +304,9 @@ export function SecuredSessionProvider({
         return;
       }
       inFlight = true;
-      const answer = await probeSgwLayer(root, spec, controller.signal).catch(
-        () => null,
-      );
+      const answer = await probeSgwLayer(root, spec, controller.signal, {
+        checkLapse: false,
+      }).catch(() => null);
       inFlight = false;
       if (done || !answer) return;
       // Denied still means the session is back; that layer is just not this user's.

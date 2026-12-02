@@ -49,7 +49,7 @@ export default function SecuredLayer({ spec }: { spec: SecuredLayerSpec }) {
     return () => setActive(layerId, false);
   }, [layerId, visible, setActive]);
 
-  // After a sign-in, tiles that failed while the session was gone are fetched again.
+  // After a recheck or sign-in, tiles that failed while access was in doubt are fetched again.
   const reloadSeen = useRef(reloadKey);
   useEffect(() => {
     if (reloadKey === reloadSeen.current) return;
