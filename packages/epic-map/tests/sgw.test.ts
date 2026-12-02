@@ -223,6 +223,23 @@ describe("SGW access checks", () => {
       expect((await probeSgwLayer(ROOT, PIP)).access).toBe("unreachable");
     });
 
+    it("passes on an abort during the lapse check, rather than reading it as unreachable", async () => {
+      const controller = new AbortController();
+      const blocked = new TypeError("cors");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((_url: string, init: RequestInit) => {
+          if (init.mode !== "no-cors") return Promise.reject(blocked);
+          controller.abort();
+          return Promise.reject(new Error("aborted"));
+        }),
+      );
+
+      await expect(probeSgwLayer(ROOT, PIP, controller.signal)).rejects.toBe(
+        blocked,
+      );
+    });
+
     it("asks once when told not to check for a lapse", async () => {
       const fetch = vi.fn(() => Promise.reject(new TypeError("cors")));
       vi.stubGlobal("fetch", fetch);
