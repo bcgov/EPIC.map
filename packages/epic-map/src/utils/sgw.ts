@@ -60,8 +60,13 @@ const workspaceUrl = (root: string, layer: SgwLayerRef) =>
   `${root}/${layer.workspace}`;
 
 /** GetMap tiles from the layer's workspace, named bare: SGW has no `pub:` namespace. */
-export const sgwWmsTileUrl = (root: string, layer: SgwLayerRef): string =>
-  wmsGetMapUrl(workspaceUrl(root, layer), layer.objectName);
+export const sgwWmsTileUrl = (
+  root: string,
+  layer: SgwLayerRef & { style?: string | null },
+): string =>
+  wmsGetMapUrl(workspaceUrl(root, layer), layer.objectName) +
+  // By name only: SGW refuses a style sent in the URL.
+  (layer.style ? `&STYLES=${encodeURIComponent(layer.style)}` : "");
 
 /** The layer's columns as JSON: the load-time access check, and the schema identify needs. */
 export const sgwSchemaUrl = (root: string, layer: SgwLayerRef): string =>

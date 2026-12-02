@@ -227,7 +227,29 @@ describe("sgwWmsTileUrl", () => {
   });
 
   it("leaves MapLibre's bbox placeholder for it to fill", () => {
-    expect(url.endsWith("&BBOX={bbox-epsg-3857}")).toBe(true);
+    expect(url).toContain("&BBOX={bbox-epsg-3857}");
+  });
+
+  it("asks for the layer's own style by name, and none when it has none", () => {
+    const layer = {
+      objectName: "WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP",
+      workspace: "geo.allgov",
+      exclude: [],
+    };
+
+    expect(
+      sgwWmsTileUrl("https://apps.gov.bc.ca/ext/sgw", {
+        ...layer,
+        style: "line",
+      }),
+    ).toContain("&STYLES=line");
+    expect(
+      sgwWmsTileUrl("https://apps.gov.bc.ca/ext/sgw", {
+        ...layer,
+        style: null,
+      }),
+    ).not.toContain("STYLES");
+    expect(url).not.toContain("STYLES");
   });
 });
 

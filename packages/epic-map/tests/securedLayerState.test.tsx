@@ -183,6 +183,7 @@ describe("a secured layer's row", () => {
       "https://test.apps.gov.bc.ca/ext/sgw/geo.allgov?",
     );
     expect(tileUrl).toContain(`&LAYERS=${PIP_OBJECT_NAME}&`);
+    expect(tileUrl).toContain("&STYLES=line");
   });
 
   it("never draws or styles the hosted PIP of the same name", async () => {

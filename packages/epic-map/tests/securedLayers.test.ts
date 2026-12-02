@@ -19,6 +19,10 @@ describe("the secured layer registry", () => {
     ]);
   });
 
+  it("draws PIP with GeoServer's outline, since its default style is one Nation's", () => {
+    expect(securedLayerByName(PIP_OBJECT_NAME)?.style).toBe("line");
+  });
+
   it("never fetches PIP's private contact comment", () => {
     expect(securedLayerByName(PIP_OBJECT_NAME)?.exclude).toContain(
       "PRIVATE_CONTACT_COMMENT",
