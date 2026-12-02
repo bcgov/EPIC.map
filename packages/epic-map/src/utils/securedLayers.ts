@@ -22,6 +22,8 @@ export interface SecuredLayerSpec {
   exclude: readonly string[];
   /** The only columns identify asks for, or null for every column the user may read. */
   properties: readonly string[] | null;
+  /** The SGW style the map asks for by name, or null for the layer's default. */
+  style: string | null;
   /** Column the popup names a feature by, or null to use the layer's name. */
   nameProperty: string | null;
   /** What one set of attributes is called in the pager. */
@@ -61,6 +63,8 @@ export const SECURED_LAYERS: readonly SecuredLayerSpec[] = [
       "CONTACT_PHONE_NUMBER",
     ],
     nameProperty: "CNSLTN_AREA_NAME",
+    // GeoServer's built-in outline: PIP's default style is one Nation's area of 303.
+    style: "line",
     recordNoun: "Nation",
     minZoom: null,
     metadataUrl: PIP_METADATA_URL,
@@ -74,6 +78,7 @@ export const SECURED_LAYERS: readonly SecuredLayerSpec[] = [
     exclude: [],
     properties: null,
     nameProperty: null,
+    style: null,
     recordNoun: "Record",
     minZoom: null,
     metadataUrl: null,
@@ -86,6 +91,7 @@ export const SECURED_LAYERS: readonly SecuredLayerSpec[] = [
     exclude: [],
     properties: null,
     nameProperty: null,
+    style: null,
     recordNoun: "Record",
     minZoom: null,
     metadataUrl: null,
