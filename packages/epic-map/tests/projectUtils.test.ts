@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createExpression } from "@maplibre/maplibre-gl-style-spec";
 import type { ExpressionSpecification, Map as MapLibreMap } from "maplibre-gl";
 import type { ProjectWork } from "@/api/useProjects";
 import {
+  addMissingProjectImage,
   certificateTag,
   formatWorkDate,
   frameBesideCard,
@@ -72,6 +73,62 @@ describe("project image ids", () => {
     "basemap-icon",
   ])("leaves %s to whoever owns it", (id) => {
     expect(parseProjectImageId(id)).toBeNull();
+  });
+});
+
+/** Enough of a 2D canvas for drawProjectDot, which hands back `pixels`. */
+const stubCanvas = (pixels: object) => {
+  const context = {
+    scale: vi.fn(),
+    beginPath: vi.fn(),
+    arc: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    translate: vi.fn(),
+    getImageData: () => pixels,
+  };
+  vi.stubGlobal("document", {
+    createElement: () => ({ getContext: () => context }),
+  });
+  vi.stubGlobal("Path2D", class {});
+};
+
+const imageMap = (existing: string[] = []) => {
+  const added: unknown[][] = [];
+  const map = {
+    hasImage: (id: string) => existing.includes(id),
+    getPixelRatio: () => 2,
+    addImage: (...args: unknown[]) => added.push(args),
+  };
+  return { map: map as unknown as MapLibreMap, added };
+};
+
+describe("addMissingProjectImage", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // The tile that asked looks the image up by this id once the resolver returns.
+  it("adds the dot under the id it was asked for", () => {
+    const pixels = {};
+    stubCanvas(pixels);
+    const { map, added } = imageMap();
+    const id = projectImageId("terrain", true, "default");
+
+    addMissingProjectImage(map, id);
+
+    expect(added).toEqual([[id, pixels, { pixelRatio: 2 }]]);
+  });
+
+  it("leaves an image already added, and one that is not a dot", () => {
+    stubCanvas({});
+    const id = projectImageId("terrain", false, "selected");
+    const { map, added } = imageMap([id]);
+
+    addMissingProjectImage(map, id);
+    addMissingProjectImage(map, "basemap-icon");
+
+    expect(added).toEqual([]);
   });
 });
 

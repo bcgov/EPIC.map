@@ -145,6 +145,7 @@ const fakeMap = () => ({
   setFilter: vi.fn(),
   on: vi.fn(),
   off: vi.fn(),
+  setMissingStyleImageResolver: vi.fn(),
   // revealBesideCard pans the dot clear of the card.
   project: () => ({ x: 10, y: 10 }),
   getContainer: () => ({ clientWidth: 1200 }),
