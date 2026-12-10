@@ -7,7 +7,7 @@ const COMPONENT_TYPE_SECTIONS: ReadonlyArray<{
   title: string;
 }> = [
     { type: "Project component", title: "Project Components" },
-    { type: "Value component", title: "Value Components" },
+    { type: "Value component", title: "Valued Components" },
   ];
 
 export type ComponentFlag = "sensitive" | "adjusted";

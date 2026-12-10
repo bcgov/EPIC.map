@@ -45,7 +45,7 @@ describe("groupBy", () => {
 });
 
 describe("component type sections", () => {
-  it("puts Project Components before Value Components, whatever the data's order", () => {
+  it("puts Project Components before Valued Components, whatever the data's order", () => {
     const groups = groupComponents([
       component({ componentType: "Value component" }),
       component({ componentType: "Project component" }),
@@ -53,7 +53,7 @@ describe("component type sections", () => {
 
     expect(groups.map(({ title }) => title)).toEqual([
       "Project Components",
-      "Value Components",
+      "Valued Components",
     ]);
   });
 

@@ -433,7 +433,7 @@ export default function MapLayersSection({
             color: EMPTY_TEXT_COLOR,
           }}
         >
-          No project or value components published yet for this project.
+          No project or valued components published yet for this project.
         </Typography>
       ) : (
         groups.map((group) => (
