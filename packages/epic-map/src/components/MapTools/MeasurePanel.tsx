@@ -50,7 +50,7 @@ export default function MeasurePanel() {
 
   return (
     <ToolPanel>
-      <Box sx={{ minHeight: 0, overflowY: "auto", padding: "0.75rem 1rem" }}>
+      <Box sx={{ minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", padding: "0.75rem 1rem" }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", color: navy }}>
           <Icon sx={{ fontSize: "1.125rem" }} />
           <Typography component="h2" sx={{ ...SMALL_TEXT, flexGrow: 1, fontWeight: 700 }}>

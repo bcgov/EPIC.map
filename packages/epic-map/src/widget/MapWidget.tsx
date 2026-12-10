@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Box } from "@mui/material";
@@ -7,6 +7,7 @@ import {
   type MapWidgetContextValue,
 } from "@/widget/MapWidgetContext";
 import { createApiClient } from "@/utils/apiClient";
+import { containWheel } from "@/utils/scroll";
 import { createPublicClient } from "@/utils/publicClient";
 import { createTileRequestAuthorizer } from "@/utils/tileAuth";
 import { decodeHostIdentity, type HostIdentity } from "@/utils/identity";
@@ -145,6 +146,13 @@ export const MapWidget = ({
     ],
   );
 
+  // A wheel the widget cannot use is cancelled, so the host page never scrolls.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!rootRef.current) return undefined;
+    return containWheel(rootRef.current);
+  }, []);
+
   // The widget's own QueryClient, nested inside whatever the host already has.
   // One per widget instance, created lazily so it survives re-renders.
   const [queryClient] = useState(
@@ -160,6 +168,7 @@ export const MapWidget = ({
     <QueryClientProvider client={queryClient}>
       <MapWidgetProvider value={contextValue}>
         <Box
+          ref={rootRef}
           sx={{
             // Sizes to its container: no viewport units, no position: fixed.
             position: "relative",

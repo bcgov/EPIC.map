@@ -155,7 +155,7 @@ export default function SelectAreaPanel({ map }: { map: MapLibreMap | null }) {
         <ToolHint>{SELECT_AREA_HINT}</ToolHint>
       ) : (
         <>
-          <Box sx={{ minHeight: 0, overflowY: "auto" }}>
+          <Box sx={{ minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
             <SelectedList />
             <WhatsHereResults onInfo={openInfo} />
           </Box>
