@@ -17,7 +17,6 @@ import {
   HIGHLIGHT_WIDTH_PX,
   highlightTileUrl,
   MIN_ZOOM,
-  outlineTileUrl,
   WIDGET_ID_PREFIX,
   WMS_MAX_LAYER_ZOOM,
   WMS_MIN_ZOOM,
@@ -28,9 +27,8 @@ import {
 /**
  * Everything the panel does to the map.
  *
- * A catalogue layer is on twice: the warehouse's raster, gated at the zoom its
- * style starts drawing at, and an outline covering every zoom below. They are
- * complements, so a change to where one stops moves where the other starts.
+ * A catalogue layer is the warehouse's raster, gated at the zoom its style starts
+ * drawing at. Below that it draws nothing; the row offers "Zoom in to view".
  */
 
 // Style readiness
@@ -156,86 +154,6 @@ export const setWmsLayerOpacity = (
 export const hideWmsLayer = (map: MapLibreMap, layerId: string) => {
   whenStyleReady(map, () => {
     const raster = wmsRasterId(layerId);
-    if (map.getLayer(raster)) {
-      map.setLayoutProperty(raster, "visibility", "none");
-    }
-  });
-};
-
-// The layer's outline, for the zooms it cannot draw at
-
-/**
- * A layer's own shapes, stroked and unfilled, for the zooms it cannot draw at.
- *
- * Below its published scale limit the panel would otherwise say a layer was on
- * while the map showed nothing. Same geometry, same warehouse, no scale limit:
- * the outline of the thing itself, not a box around it.
- *
- * The handoff is MapLibre's, not React's: the outline's maxzoom and the layer's
- * minzoom are the same number, so they swap on the frame the zoom crosses it -
- * faster than a render can answer.
- */
-
-const outlineSourceId = (layerId: string) =>
-  `${WIDGET_ID_PREFIX}outline-src-${layerId}`;
-const outlineRasterId = (layerId: string) =>
-  `${WIDGET_ID_PREFIX}outline-${layerId}`;
-
-/** Draw a layer's outline, or reveal one already on the map. */
-export const showOutlineLayer = (map: MapLibreMap, layer: CatalogueLayer) => {
-  const { objectName } = layer;
-  if (!objectName) return;
-
-  whenStyleReady(map, () => {
-    const source = outlineSourceId(layer.id);
-    const raster = outlineRasterId(layer.id);
-
-    if (map.getLayer(raster)) {
-      map.setLayoutProperty(raster, "visibility", "visible");
-      return;
-    }
-
-    if (!map.getSource(source)) {
-      map.addSource(source, {
-        type: "raster",
-        tiles: [outlineTileUrl(objectName)],
-        tileSize: WMS_TILE_SIZE_PX,
-      });
-    }
-
-    map.addLayer({
-      id: raster,
-      type: "raster",
-      source,
-      // Provisional, like the layer's own floor: replaced by the published one
-      // as soon as it arrives.
-      maxzoom: WMS_MIN_ZOOM,
-    });
-  });
-};
-
-/**
- * Stop the outline where the layer itself starts.
- *
- * A layer with no scale limit draws everywhere, leaving no zoom to cover, and
- * MapLibre draws nothing when maxzoom equals minzoom - so no special case.
- */
-export const setOutlineLayerMaxZoom = (
-  map: MapLibreMap,
-  layerId: string,
-  minZoom: number | null,
-) => {
-  whenStyleReady(map, () => {
-    const raster = outlineRasterId(layerId);
-    if (map.getLayer(raster)) {
-      map.setLayerZoomRange(raster, MIN_ZOOM, minZoom ?? MIN_ZOOM);
-    }
-  });
-};
-
-export const hideOutlineLayer = (map: MapLibreMap, layerId: string) => {
-  whenStyleReady(map, () => {
-    const raster = outlineRasterId(layerId);
     if (map.getLayer(raster)) {
       map.setLayoutProperty(raster, "visibility", "none");
     }

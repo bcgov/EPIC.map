@@ -23,13 +23,10 @@ import {
   type FavouriteLayer,
 } from "@/api/useFavouriteLayers";
 import {
-  hideOutlineLayer,
   hideWmsLayer,
   layersBelowFloor,
-  setOutlineLayerMaxZoom,
   setWmsLayerMinZoom,
   setWmsLayerOpacity,
-  showOutlineLayer,
   showWmsLayer,
   withoutFavourites,
 } from "@/components/Layers/layerUtils";
@@ -299,7 +296,6 @@ export function LayersProvider({
 
       if (drawn === undefined) {
         showWmsLayer(map, layer, opacity);
-        showOutlineLayer(map, layer);
       } else if (drawn !== opacity) {
         setWmsLayerOpacity(map, layer.id, opacity);
       }
@@ -310,7 +306,6 @@ export function LayersProvider({
       if (applied.has(layerId)) continue;
       painted.delete(layerId);
       hideWmsLayer(map, layerId);
-      hideOutlineLayer(map, layerId);
     }
   }, [map, appliedLayers]);
 
@@ -322,7 +317,6 @@ export function LayersProvider({
       const minZoom = minZooms[layer.objectName];
       if (minZoom === undefined) continue;
       setWmsLayerMinZoom(map, layer.id, minZoom);
-      setOutlineLayerMaxZoom(map, layer.id, minZoom);
     }
   }, [map, appliedLayers, minZooms]);
 

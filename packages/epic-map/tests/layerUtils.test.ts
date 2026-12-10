@@ -2,24 +2,19 @@ import { describe, expect, it } from "vitest";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { CatalogueLayer } from "@/api/useCatalogueSearch";
 import {
-  hideOutlineLayer,
   importedLayerIdOf,
   importedStyleLayerIds,
   removeImportedLayer,
   setImportedLayerOpacity,
   setImportedLayerVisibility,
   showImportedLayer,
-  setOutlineLayerMaxZoom,
   setWmsLayerMinZoom,
-  showOutlineLayer,
   showWmsLayer,
   withoutFavourites,
 } from "@/components/Layers/layerUtils";
 import {
   MAX_ZOOM,
   MIN_ZOOM,
-  OUTLINE_COLOR,
-  outlineTileUrl,
   WMS_MAX_LAYER_ZOOM,
   WMS_MIN_ZOOM,
   WMS_TILE_SIZE_PX,
@@ -183,163 +178,6 @@ describe("setWmsLayerMinZoom", () => {
     // MAX_ZOOM would blank every layer exactly when fully zoomed in.
     expect(zoomRanges[0].maxzoom).toBeGreaterThan(MAX_ZOOM);
     expect(zoomRanges[0].maxzoom).toBe(WMS_MAX_LAYER_ZOOM);
-  });
-});
-
-describe("outlineTileUrl", () => {
-  const url = outlineTileUrl(layer.objectName!);
-
-  it("asks the warehouse for the layer's own geometry, styled by us", () => {
-    expect(url).toContain(`LAYERS=pub:${layer.objectName}`);
-    expect(url).toContain("SLD_BODY=");
-    expect(decodeURIComponent(url)).toContain(
-      `<Name>pub:${layer.objectName}</Name>`,
-    );
-  });
-
-  it("carries a style that strokes and never fills", () => {
-    const sld = decodeURIComponent(url);
-
-    expect(sld).toContain(`<CssParameter name="stroke">${OUTLINE_COLOR}`);
-    expect(sld).not.toContain("fill");
-  });
-
-  it("declares no scale limit, which is what lets the outline draw at all", () => {
-    // The limit that hides the layer lives in its published style, so a style
-    // of our own carrying none is the whole mechanism.
-    expect(decodeURIComponent(url)).not.toContain("ScaleDenominator");
-  });
-
-  it("draws points as marks, and nothing else as one", () => {
-    const sld = decodeURIComponent(url);
-
-    // Without the geometry-type filter a PointSymbolizer also lands on every
-    // polygon's centroid, which reads as noise over the outline itself.
-    expect(sld).toContain("<ogc:Literal>*Point*</ogc:Literal>");
-    expect(sld).toContain("<ElseFilter/>");
-  });
-
-  it("leaves MapLibre's placeholder intact and stays inside a GET", () => {
-    expect(url).toContain("BBOX={bbox-epsg-3857}");
-    expect(url.length).toBeLessThan(2048);
-  });
-});
-
-describe("showOutlineLayer", () => {
-  it("waits for the style, then adds one raster on the tile grid", () => {
-    const { map, added, sources, fire } = fakeMap();
-
-    showOutlineLayer(map, layer);
-    expect(added).toHaveLength(0);
-
-    fire("styledata");
-
-    expect(sources).toHaveLength(1);
-    expect(sources[0].tileSize).toBe(WMS_TILE_SIZE_PX);
-    expect(added).toHaveLength(1);
-  });
-
-  it("starts on the provisional floor, so it cannot outlast an unknown one", () => {
-    const { map, added, fire } = fakeMap();
-
-    showOutlineLayer(map, layer);
-    fire("styledata");
-
-    // Whatever the layer's raster is gated on, the outline has to stop there.
-    expect(added[0].maxzoom).toBe(WMS_MIN_ZOOM);
-  });
-
-  it("reveals the outline it has rather than adding a second", () => {
-    const { map, added, visibility, fire } = fakeMap();
-
-    showOutlineLayer(map, layer);
-    fire("styledata");
-
-    showOutlineLayer(map, layer);
-    fire("styledata");
-
-    expect(added).toHaveLength(1);
-    expect(visibility).toEqual([{ id: added[0].id, value: "visible" }]);
-  });
-
-  it("gives the outline and the layer separate ids on the map", () => {
-    // They coexist on one style and differ only by zoom range, so a collision
-    // here would have one silently replacing the other.
-    const { map, added, fire } = fakeMap();
-
-    showWmsLayer(map, layer, 100);
-    showOutlineLayer(map, layer);
-    fire("styledata");
-
-    expect(added).toHaveLength(2);
-    expect(added[0].id).not.toBe(added[1].id);
-  });
-});
-
-describe("setOutlineLayerMaxZoom", () => {
-  it("hands over at the zoom the layer itself starts drawing", () => {
-    const { map, added, zoomRanges, fire } = fakeMap();
-
-    showOutlineLayer(map, layer);
-    fire("styledata");
-
-    setOutlineLayerMaxZoom(map, layer.id, 11);
-    fire("styledata");
-
-    expect(zoomRanges).toEqual([
-      { id: added[0].id, minzoom: MIN_ZOOM, maxzoom: 11 },
-    ]);
-  });
-
-  it("draws nothing for a layer that declares no limit", () => {
-    // Such a layer draws at every zoom, so there is no zoom left to outline.
-    // MapLibre renders nothing when maxzoom meets minzoom.
-    const { map, added, zoomRanges, fire } = fakeMap();
-
-    showOutlineLayer(map, layer);
-    fire("styledata");
-
-    setOutlineLayerMaxZoom(map, layer.id, null);
-    fire("styledata");
-
-    expect(zoomRanges).toEqual([
-      { id: added[0].id, minzoom: MIN_ZOOM, maxzoom: MIN_ZOOM },
-    ]);
-  });
-
-  it("meets the layer's own floor exactly, leaving no zoom uncovered", () => {
-    const { map, added, zoomRanges, fire } = fakeMap();
-
-    showWmsLayer(map, layer, 100);
-    showOutlineLayer(map, layer);
-    fire("styledata");
-
-    setWmsLayerMinZoom(map, layer.id, 11);
-    setOutlineLayerMaxZoom(map, layer.id, 11);
-    fire("styledata");
-
-    const outline = zoomRanges.find((range) => range.id === added[1].id);
-    const wms = zoomRanges.find((range) => range.id === added[0].id);
-
-    // The handoff is MapLibre's, and it only works if these meet: a gap leaves
-    // the layer invisible at zooms the panel says it is on for.
-    expect(outline?.maxzoom).toBe(wms?.minzoom);
-  });
-});
-
-describe("hideOutlineLayer", () => {
-  it("hides the raster and keeps it for the next time the layer is on", () => {
-    const { map, added, visibility, fire } = fakeMap();
-
-    showOutlineLayer(map, layer);
-    fire("styledata");
-    visibility.length = 0;
-
-    hideOutlineLayer(map, layer.id);
-    fire("styledata");
-
-    expect(visibility).toEqual([{ id: added[0].id, value: "none" }]);
-    expect(added).toHaveLength(1);
   });
 });
 

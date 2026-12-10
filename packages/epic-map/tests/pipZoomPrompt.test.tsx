@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 //
-// The "Zoom in to view" prompt on a hosted layer's row.
+// The "Zoom in to view" prompt on a hosted layer's row, and on a warehouse
+// layer's, which draws nothing below its floor (MAP-115).
 //
 // PIP draws from zoom 6, so switching it on over the whole province left the
 // map blank with nothing in the row to say why. Its floor comes from the
@@ -25,10 +26,14 @@ const UNREACHABLE = "Could not reach the data catalogue - try again";
 
 let focusErrors: Record<string, string> = {};
 
+// Empty unless a test switches a warehouse layer on.
+let appliedLayers: unknown[] = [];
+let minZooms: Record<string, number> = {};
+
 // Mocked to their empty states: each would otherwise want a server.
 vi.mock("@/api/useAppliedLayers", () => ({
   useAppliedLayers: () => ({
-    layers: [],
+    layers: appliedLayers,
     isPending: false,
     error: null,
     pendingIds: new Set(),
@@ -47,7 +52,7 @@ vi.mock("@/api/useLayerFocus", () => ({
   }),
 }));
 vi.mock("@/api/useLayerMinZooms", () => ({
-  useLayerMinZooms: () => ({}),
+  useLayerMinZooms: () => minZooms,
 }));
 vi.mock("@/api/useFavouriteLayers", () => ({
   useFavouriteLayers: () => ({
@@ -222,14 +227,14 @@ const drawn = (map: FakeMap) =>
     ).toBe(true),
   );
 
-const renderRow = (map: FakeMap) => {
+const renderRow = (map: FakeMap, layer: never = pipLayer) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
       <LayersProvider map={map as never}>
-        <LayerRow layer={pipLayer} />
+        <LayerRow layer={layer} />
       </LayersProvider>
     </QueryClientProvider>,
   );
@@ -239,6 +244,8 @@ const renderRow = (map: FakeMap) => {
 beforeEach(() => {
   focusLayerAt.mockClear();
   focusErrors = {};
+  appliedLayers = [];
+  minZooms = {};
   apiGet.mockReset();
   apiGet.mockImplementation((path: string) => {
     const data = styleFor[path];
@@ -349,5 +356,32 @@ describe("the prompt after a failed press", () => {
     );
     expect(zoom.textContent).toBe("Zoom in to view");
     expect(zoom.querySelector('[data-testid="ZoomInIcon"]')).not.toBe(null);
+  });
+});
+
+describe("a warehouse layer below its floor (MAP-115)", () => {
+  const STREAMS = "WHSE_BASEMAPPING.FWA_STREAM_NETWORKS_SP";
+  const streams = {
+    id: "cat-streams",
+    packageId: "streams",
+    objectName: STREAMS,
+    name: "Streams",
+    appliedId: 1,
+    opacity: 100,
+  };
+
+  // A province-wide layer's coverage overlay was a solid mass over the map.
+  it("draws only its own raster, and the row offers Zoom in to view", async () => {
+    appliedLayers = [streams];
+    minZooms = { [STREAMS]: 11 };
+    const map = renderRow(fakeMap(4), streams as never);
+
+    expect(await findPrompt()).not.toBe(null);
+    const added = map.addLayer.mock.calls.map(
+      (call) => (call[0] as { id: string }).id,
+    );
+    expect(added.filter((id) => id.endsWith(streams.id))).toEqual([
+      "epic-wms-cat-streams",
+    ]);
   });
 });
