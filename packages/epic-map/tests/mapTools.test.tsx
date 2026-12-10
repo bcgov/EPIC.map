@@ -113,7 +113,7 @@ const { SelectAreaProvider } = await import(
 );
 const { MeasureProvider } = await import("@/components/MapTools/MeasureContext");
 
-const INFO = "Click projects or components on the map to add them.";
+const INFO = "Click projects, components or your uploaded features to add them.";
 const MEASURE_INFO = "Click points on the map to measure or draw an area.";
 
 const BOUNDARY: SelectableHit = { kind: "eao", featureId: "{F1}", label: "Project Boundary" };

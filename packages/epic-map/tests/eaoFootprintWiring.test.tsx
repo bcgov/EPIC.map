@@ -173,7 +173,6 @@ const SelectFeatures = ({ ids }: { ids: string[] }) => {
   return null;
 };
 
-/** Turns on Select area, selects `ids` and focuses `focused`. */
 /** An uploaded feature, which the EAO layer does not draw. */
 const UPLOADED = {
   featureId: "imported:7",
@@ -185,6 +184,7 @@ const UPLOADED = {
   },
 };
 
+/** Turns on Select area, selects `ids` and focuses `focused`. */
 const Selecting = ({
   ids,
   focused = null,
