@@ -168,13 +168,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the project panel's Map Layers", () => {
-  it("shows Project Components then Value Components", () => {
+  it("shows Project Components then Valued Components", () => {
     renderSection();
 
     const headings = screen.getAllByRole("heading", { level: 4 });
     expect(headings.map((heading) => heading.textContent)).toEqual([
       "Project Components",
-      "Value Components",
+      "Valued Components",
     ]);
   });
 
@@ -224,7 +224,7 @@ describe("the project panel's Map Layers", () => {
   it("still lists value components while they are off the map", () => {
     renderSection();
 
-    expect(screen.getByRole("button", { name: "Value Components" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Valued Components" })).toBeDefined();
     expect(screen.getByText("Pacific Water Shrew")).toBeDefined();
   });
 
@@ -264,7 +264,7 @@ describe("the project panel's Map Layers", () => {
     renderSection();
 
     expect(
-      screen.getByText("No project or value components published yet for this project."),
+      screen.getByText("No project or valued components published yet for this project."),
     ).toBeDefined();
     expect(screen.queryByRole("heading", { level: 4 })).toBeNull();
   });
@@ -737,7 +737,7 @@ describe("clicking a component on the map", () => {
   it("opens a collapsed section, and scrolls once it has opened", async () => {
     const map = fakeMap();
     renderSection(map);
-    const section = screen.getByRole("button", { name: "Value Components" });
+    const section = screen.getByRole("button", { name: "Valued Components" });
     fireEvent.click(section);
 
     clickOnMap(map, ["{V2}"]);
