@@ -3,11 +3,15 @@ import type {
   FillLayerSpecification,
   LineLayerSpecification,
   Map as MapLibreMap,
+  GeoJSONSource,
   TransformStyleFunction,
 } from "maplibre-gl";
 import type { FeatureCollection, Geometry } from "geojson";
 import type { CatalogueLayer } from "@/api/useCatalogueSearch";
-import { EAO_SELECTED_PAINT } from "@/components/Layers/eaoColors";
+import {
+  EAO_CATEGORY_COLORS,
+  EAO_SELECTED_PAINT,
+} from "@/components/Layers/eaoColors";
 import {
   HIGHLIGHT_CASING_COLOR,
   HIGHLIGHT_CASING_WIDTH_PX,
@@ -484,6 +488,87 @@ export const showSelectionOutline = (
 
 export const hideSelectionOutline = (map: MapLibreMap) => {
   whenStyleParsed(map, () => removeSelectionOutline(map));
+};
+
+// Uploaded features in the Select area selection
+
+const IMPORTED_SELECTION_SOURCE = `${WIDGET_ID_PREFIX}selection-imported-src`;
+const IMPORTED_SELECTION_LINE = `${WIDGET_ID_PREFIX}selection-imported-line`;
+const IMPORTED_SELECTION_POINT = `${WIDGET_ID_PREFIX}selection-imported-point`;
+
+/** No style category to take a shade from, so a selected footprint's. */
+const IMPORTED_SELECTION_STROKE = EAO_CATEGORY_COLORS.footprint.selectedStroke;
+
+/**
+ * Outline uploaded features as the EAO selection is, from their own geometry,
+ * so the outline stays when their layer is switched off.
+ */
+export const showImportedSelection = (
+  map: MapLibreMap,
+  geometries: readonly Geometry[],
+) => {
+  whenStyleParsed(map, () => {
+    const data: FeatureCollection = {
+      type: "FeatureCollection",
+      features: geometries.map((geometry) => ({
+        type: "Feature",
+        geometry,
+        properties: {},
+      })),
+    };
+    const source = map.getSource<GeoJSONSource>(IMPORTED_SELECTION_SOURCE);
+    if (source) {
+      source.setData(data);
+      return;
+    }
+
+    const over = new Set([
+      COMPONENT_HIGHLIGHT_LAYERS[0],
+      HIGHLIGHT_FILL,
+      HIGHLIGHT_LOCAL_FILL,
+    ]);
+    const beneath = map.getStyle()?.layers.find(({ id }) => over.has(id))?.id;
+
+    map.addSource(IMPORTED_SELECTION_SOURCE, { type: "geojson", data });
+    map.addLayer(
+      {
+        id: IMPORTED_SELECTION_LINE,
+        type: "line",
+        source: IMPORTED_SELECTION_SOURCE,
+        paint: {
+          "line-color": IMPORTED_SELECTION_STROKE,
+          "line-width": EAO_SELECTED_PAINT.line["line-width"],
+        },
+      } as Parameters<MapLibreMap["addLayer"]>[0],
+      beneath,
+    );
+    map.addLayer(
+      {
+        id: IMPORTED_SELECTION_POINT,
+        type: "circle",
+        source: IMPORTED_SELECTION_SOURCE,
+        filter: ["match", ["geometry-type"], ["Point", "MultiPoint"], true, false],
+        paint: {
+          "circle-radius": HIGHLIGHT_POINT_SIZE_PX / 2,
+          "circle-opacity": 0,
+          "circle-stroke-color": IMPORTED_SELECTION_STROKE,
+          "circle-stroke-width": EAO_SELECTED_PAINT.point["circle-stroke-width"],
+        },
+      } as Parameters<MapLibreMap["addLayer"]>[0],
+      beneath,
+    );
+  });
+};
+
+export const hideImportedSelection = (map: MapLibreMap) => {
+  whenStyleParsed(map, () => {
+    for (const id of [IMPORTED_SELECTION_LINE, IMPORTED_SELECTION_POINT]) {
+      if (map.getLayer(id)) map.removeLayer(id);
+    }
+    if (map.getSource(IMPORTED_SELECTION_SOURCE)) {
+      map.removeSource(IMPORTED_SELECTION_SOURCE);
+    }
+  });
 };
 
 /**

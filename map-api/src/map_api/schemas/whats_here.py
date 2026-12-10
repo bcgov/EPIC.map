@@ -13,7 +13,7 @@
 # limitations under the License.
 """What's here schemas."""
 
-from marshmallow import EXCLUDE, Schema, fields, validate
+from marshmallow import EXCLUDE, Schema, ValidationError, fields, validate, validates_schema
 
 from map_api.schemas.catalogue_layer import FeatureAttributeSchema
 from map_api.services.local_layer_service import EAO_OBJECT_NAME, LOCAL_LAYERS
@@ -34,9 +34,13 @@ class WhatsHereSchema(Schema):
 
     selection = fields.List(
         fields.Str(validate=validate.Length(min=1, max=100)),
-        required=True,
-        validate=validate.Length(min=1, max=WHATS_HERE_MAX_SELECTION),
+        load_default=list,
         metadata={'description': 'EAO feature ids of the selected footprints and components'},
+    )
+    imported_selection = fields.List(
+        fields.Int(strict=True, validate=validate.Range(min=1, max=2**63 - 1)),
+        load_default=list,
+        metadata={'description': "Ids of the user's own imported features in the selection"},
     )
     catalogue = fields.List(
         fields.Str(validate=validate.Regexp(OBJECT_NAME_PATTERN)),
@@ -56,6 +60,13 @@ class WhatsHereSchema(Schema):
         validate=validate.Length(max=METADATA_MAX_LAYERS),
         metadata={'description': "The user's own imported layers to search"},
     )
+
+    @validates_schema
+    def validate_selection_size(self, data, **_):
+        """Between one and WHATS_HERE_MAX_SELECTION features, of either kind."""
+        selected = len(data.get('selection', [])) + len(data.get('imported_selection', []))
+        if not 1 <= selected <= WHATS_HERE_MAX_SELECTION:
+            raise ValidationError(f'Select between 1 and {WHATS_HERE_MAX_SELECTION} features.', 'selection')
 
 
 class WhatsHereFeatureSchema(Schema):

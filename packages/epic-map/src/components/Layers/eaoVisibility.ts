@@ -117,21 +117,6 @@ const eaoFeaturesNear = (
   return map.queryRenderedFeatures(box, { layers });
 };
 
-/** The topmost drawn footprint or component within `tolerance` pixels of a point, or null. */
-export const eaoFeatureAt = (
-  map: MapLibreMap,
-  point: MapLibrePoint,
-  tolerance: number,
-): { featureId: string; label: string } | null => {
-  for (const feature of eaoFeaturesNear(map, point, tolerance)) {
-    const featureId = feature.properties?.feature_id;
-    if (typeof featureId !== "string") continue;
-    const label = String(feature.properties?.label ?? "").trim();
-    return { featureId, label: label || "Unnamed feature" };
-  }
-  return null;
-};
-
 /**
  * Every drawn footprint and component within `tolerance` pixels of a point,
  * topmost first, so a caller can skip those that are not its own.

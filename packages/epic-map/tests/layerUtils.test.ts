@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { CatalogueLayer } from "@/api/useCatalogueSearch";
 import {
+  hideImportedSelection,
   importedLayerIdOf,
   importedStyleLayerIds,
   removeImportedLayer,
   setImportedLayerOpacity,
   setImportedLayerVisibility,
   showImportedLayer,
+  showImportedSelection,
   setWmsLayerMinZoom,
   showWmsLayer,
   withoutFavourites,
@@ -17,6 +19,7 @@ import {
   MIN_ZOOM,
   WMS_MAX_LAYER_ZOOM,
   WMS_MIN_ZOOM,
+  WIDGET_ID_PREFIX,
   WMS_TILE_SIZE_PX,
 } from "@/utils/config";
 
@@ -290,6 +293,75 @@ describe("imported layers on the map", () => {
 
     expect(layers).toHaveLength(3);
     expect(sources.size).toBe(1);
+  });
+});
+
+describe("uploaded features in the Select area selection", () => {
+  const HIGHLIGHT = `${WIDGET_ID_PREFIX}highlight-fill`;
+  const POINT = { type: "Point" as const, coordinates: [-123, 49] };
+  const LINE = {
+    type: "LineString" as const,
+    coordinates: [
+      [-123, 49],
+      [-122, 50],
+    ],
+  };
+
+  /** A parsed style already holding the gold highlight. */
+  const parsedMap = () => {
+    const data: unknown[] = [];
+    const sources = new Map<string, { setData: (next: unknown) => void }>();
+    const layers: { id: string; before?: string }[] = [{ id: HIGHLIGHT }];
+    const map = {
+      getStyle: () => ({ layers }),
+      getSource: (id: string) => sources.get(id),
+      addSource: (id: string, spec: { data: unknown }) => {
+        data.push(spec.data);
+        sources.set(id, { setData: (next) => data.push(next) });
+      },
+      getLayer: (id: string) => layers.find((layer) => layer.id === id),
+      addLayer: (spec: { id: string }, before?: string) =>
+        layers.push({ id: spec.id, before }),
+      removeLayer: (id: string) =>
+        layers.splice(layers.findIndex((layer) => layer.id === id), 1),
+      removeSource: (id: string) => sources.delete(id),
+    };
+    return { map: map as unknown as MapLibreMap, data, sources, layers };
+  };
+
+  const geometries = (collection: unknown) =>
+    (collection as { features: { geometry: unknown }[] }).features.map(
+      ({ geometry }) => geometry,
+    );
+
+  it("outlines them beneath the gold highlight, and redraws in place", () => {
+    const { map, data, layers } = parsedMap();
+
+    showImportedSelection(map, [POINT]);
+    showImportedSelection(map, [POINT, LINE]);
+
+    const added = layers.slice(1);
+    expect(added).toHaveLength(2);
+    expect(added.every(({ before }) => before === HIGHLIGHT)).toBe(true);
+    expect(data.map(geometries)).toEqual([[POINT], [POINT, LINE]]);
+  });
+
+  it("is never taken for an uploaded layer a click could select", () => {
+    const { map, layers } = parsedMap();
+
+    showImportedSelection(map, [POINT]);
+
+    expect(layers.map(({ id }) => importedLayerIdOf(id))).toEqual([null, null, null]);
+  });
+
+  it("takes the outline and its source away", () => {
+    const { map, sources, layers } = parsedMap();
+    showImportedSelection(map, [POINT]);
+
+    hideImportedSelection(map);
+
+    expect(layers.map(({ id }) => id)).toEqual([HIGHLIGHT]);
+    expect(sources.size).toBe(0);
   });
 });
 

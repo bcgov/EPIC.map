@@ -125,6 +125,9 @@ LOCAL_LAYERS = {
 
 EAO_OBJECT_NAME = 'EAO.PROJECT_DATA'
 
+# What every hosted table's geometry is stored in.
+HOSTED_SRID = 3857
+
 # Hosted layers behind a config flag; any other is always served.
 LAYER_FLAGS = {PIP_OBJECT_NAME: 'SHOW_PIP_LAYER'}
 
@@ -244,22 +247,20 @@ class LocalLayerService:
         return dict(row) if row else None
 
     @classmethod
-    def intersecting(cls, layer: 'LocalLayer', selection: list, limit: int) -> tuple:
-        """Return (features, matched) touching the selected EAO features."""
+    def intersecting(cls, layer: 'LocalLayer', selection, limit: int) -> tuple:
+        """Return (features, matched) touching the selected features."""
         # Interpolated from the registry; the ids are bound.
         statement = text(f"""
+            WITH picked AS ({selection.geometries(HOSTED_SRID)})
             SELECT a.{layer.key} AS id, a.{layer.name_column} AS name,
                    count(*) OVER () AS matched
             FROM {layer.table} a
-            WHERE EXISTS (
-                SELECT 1 FROM {LOCAL_LAYERS[EAO_OBJECT_NAME].table} e
-                WHERE e.feature_id = ANY(:selection) AND ST_Intersects(a.geom, e.geom)
-            )
+            WHERE EXISTS (SELECT 1 FROM picked p WHERE ST_Intersects(a.geom, p.geom))
             ORDER BY a.{layer.name_column}, a.{layer.key}
             LIMIT :limit
         """)
         rows = db.session.execute(
-            statement, {'selection': selection, 'limit': limit}
+            statement, {**selection.params, 'limit': limit}
         ).mappings().all()
 
         features = [
@@ -269,17 +270,17 @@ class LocalLayerService:
         return features, rows[0]['matched'] if rows else 0
 
     @staticmethod
-    def selection_outline(selection: list, tolerance: float) -> Optional[str]:
-        """Return the selected EAO features as WKT in degrees, simplified by `tolerance` metres."""
+    def selection_outline(selection, tolerance: float) -> Optional[str]:
+        """Return the selected features as WKT in degrees, simplified by `tolerance` metres."""
         return db.session.execute(
             text(f"""
+                WITH picked AS ({selection.geometries(HOSTED_SRID)})
                 SELECT ST_AsText(ST_Transform(
                     ST_SimplifyPreserveTopology(ST_Collect(geom), :tolerance), 4326
                 ), 6)
-                FROM {LOCAL_LAYERS[EAO_OBJECT_NAME].table}
-                WHERE feature_id = ANY(:selection)
+                FROM picked
             """),
-            {'selection': selection, 'tolerance': tolerance},
+            {**selection.params, 'tolerance': tolerance},
         ).scalar()
 
     @staticmethod

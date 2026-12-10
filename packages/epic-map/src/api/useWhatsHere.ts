@@ -27,7 +27,10 @@ export interface WhatsHereLayerResult {
 }
 
 export interface WhatsHereRequest {
+  /** EAO feature ids. */
   selection: string[];
+  /** Uploaded feature ids. */
+  imported_selection: number[];
   catalogue: string[];
   hosted: string[];
   imported: string[];

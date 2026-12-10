@@ -123,7 +123,7 @@ const useRunWhatsHere = () => {
       failQuery(queryId, NO_LAYERS_MESSAGE);
       return;
     }
-    search(whatsHereRequest(selected.map(({ featureId }) => featureId), layers))
+    search(whatsHereRequest(selected, layers))
       .then((results) => finishQuery(queryId, toGroups(results, layers)))
       .catch(() => failQuery(queryId, FAILED_MESSAGE));
   };
