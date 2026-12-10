@@ -302,25 +302,7 @@ export const MIN_ZOOM_RETRY_MS = 30_000;
 export const isBeyondMapZoom = (floor: number): boolean => floor > MAX_ZOOM;
 
 /**
- * Blue for the outline a layer is drawn as while it cannot draw itself.
- *
- * `themeBlue70` of the BC design tokens rather than the theme's primary
- * `#013366`: the outline has to read against satellite imagery as well as
- * against the provincial basemap, and the primary navy disappears into both.
- * A constant rather than a theme lookup because it is spent on a WMS request,
- * outside React's tree.
- */
-export const OUTLINE_COLOR = "#5595D9";
-
-/** Thin enough not to swallow a small feature, thick enough to see at z4. */
-export const OUTLINE_WIDTH_PX = 2;
-
-/** How big a point is drawn, which has no outline of its own to trace. */
-export const OUTLINE_POINT_SIZE_PX = 7;
-
-/**
- * A style that draws the layer as its own shapes, stroked and unfilled, at any
- * zoom at all.
+ * A style that draws the layer as its own shapes at any zoom at all.
  *
  * The scale limit that stops a layer drawing is published in its *style*, not
  * in the data, so handing openmaps a style of our own is what lifts it - and
@@ -372,30 +354,6 @@ const sldCircle = (inner: string, size: number): string =>
   `<WellKnownName>circle</WellKnownName>${inner}</Mark>` +
   `<Size>${size}</Size></Graphic></PointSymbolizer>`;
 
-const outlineSld = (objectName: string): string => {
-  const stroke = sldStroke(OUTLINE_COLOR, OUTLINE_WIDTH_PX);
-  return shapesSld(
-    objectName,
-    geometryRule("*Point*", sldCircle(stroke, OUTLINE_POINT_SIZE_PX)) +
-      elseRule(
-        `<PolygonSymbolizer>${stroke}</PolygonSymbolizer>` +
-          `<LineSymbolizer>${stroke}</LineSymbolizer>`,
-      ),
-  );
-};
-
-/**
- * WMS tiles of a layer's outline, as a MapLibre raster template.
- *
- * The same request as `wmsTileUrl` with a style attached, so the two sit on the
- * same tile grid and the outline gives way to the layer itself pixel for pixel.
- * Roughly 1.8kB of URL once encoded, which is well inside what a GET carries.
- */
-export const outlineTileUrl = (objectName: string): string =>
-  `${wmsTileUrl(objectName)}&SLD_BODY=${encodeURIComponent(
-    outlineSld(objectName),
-  )}`;
-
 /**
  * How long the opacity slider rests before its value is saved. A drag emits a
  * value per pixel of travel; without this each one would be its own PATCH.
@@ -424,9 +382,8 @@ export const METADATA_STALE_MS = 60_000;
 /**
  * The selected feature: BC gold on a navy casing.
  *
- * Gold is the province's own accent and is nothing like the light blue a
- * layer's outline is drawn in, so the one selected feature cannot be mistaken
- * for the layer around it. The navy casing is what carries it over the pale
+ * Gold is the province's own accent, so the one selected feature cannot be
+ * mistaken for the layer around it. The navy casing is what carries it over the pale
  * basemap, where gold alone would wash out; over satellite imagery the gold
  * carries itself.
  */
@@ -477,8 +434,7 @@ const highlightSld = (objectName: string, color: string): string => {
  * WMS tiles of one feature, drawn in the highlight style.
  *
  * For a feature too heavy for map-api to carry its geometry back: the warehouse
- * draws it by id instead, and the style lifts the layer's scale limit the same
- * way the outline's does.
+ * draws it by id instead, and shapesSld lifts the layer's scale limit.
  */
 export const highlightTileUrl = (
   objectName: string,
