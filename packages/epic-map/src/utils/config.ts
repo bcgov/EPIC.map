@@ -239,11 +239,7 @@ export const localTileUrl = (
 ): string =>
   `${apiBaseUrl.replace(/\/$/, "")}/local/layers/${objectName}/tiles/{z}/{x}/{y}`;
 
-/**
- * Characters of a dataset description shown in the panel. The panel is 300px
- * wide and the full record is one link away, so a long description costs more
- * scrolling than it repays.
- */
+/** Characters of a dataset description kept with a layer. Not shown, so this only bounds what is stored. */
 export const CATALOGUE_DESCRIPTION_LIMIT = 220;
 
 /** Layers arrive fully opaque; the opacity slider starts here. */

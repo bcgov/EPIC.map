@@ -19,7 +19,7 @@ export interface HostedLayerSpec {
    * it. By slug, which is as stable as the uuid and readable besides.
    */
   metadataUrl: string | null;
-  /** What the dataset is, for the expanded layer info. */
+  /** What the dataset is. Carried with the layer but not shown: View full metadata has it. */
   description: string | null;
   /** The tile property identifying a feature, as the detail endpoint keys on. */
   keyProperty: string;
