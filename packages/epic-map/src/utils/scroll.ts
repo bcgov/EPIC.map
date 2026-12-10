@@ -1,6 +1,42 @@
-const scrolls = (element: Element) => {
-  const { overflowY } = getComputedStyle(element);
-  return overflowY === "auto" || overflowY === "scroll";
+const scrollable = (overflow: string) =>
+  overflow === "auto" || overflow === "scroll";
+
+const scrolls = (element: Element) =>
+  scrollable(getComputedStyle(element).overflowY);
+
+/** Room to move `delta` from `at`, in a view of `view` over `size`. */
+const hasRoom = (delta: number, at: number, view: number, size: number) =>
+  delta < 0 ? at > 0 : delta > 0 && at + view < size - 1;
+
+/** Whether the element can still scroll the way a wheel turns. */
+const canScroll = (element: Element, deltaX: number, deltaY: number) => {
+  const { overflowX, overflowY } = getComputedStyle(element);
+  const { scrollTop, clientHeight, scrollHeight } = element;
+  const { scrollLeft, clientWidth, scrollWidth } = element;
+  return (
+    (scrollable(overflowY) &&
+      hasRoom(deltaY, scrollTop, clientHeight, scrollHeight)) ||
+    (scrollable(overflowX) &&
+      hasRoom(deltaX, scrollLeft, clientWidth, scrollWidth))
+  );
+};
+
+/**
+ * Cancels a wheel inside `root` that nothing there can scroll, so the host page
+ * never scrolls under the map (MAP-119). Ctrl+wheel is left to browser zoom.
+ */
+export const containWheel = (root: HTMLElement): (() => void) => {
+  const onWheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.defaultPrevented) return;
+    let element = event.target instanceof Element ? event.target : null;
+    while (element && root.contains(element)) {
+      if (canScroll(element, event.deltaX, event.deltaY)) return;
+      element = element.parentElement;
+    }
+    event.preventDefault();
+  };
+  root.addEventListener("wheel", onWheel, { passive: false });
+  return () => root.removeEventListener("wheel", onWheel);
 };
 
 /**

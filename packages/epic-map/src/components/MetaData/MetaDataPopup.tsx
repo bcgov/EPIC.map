@@ -280,7 +280,7 @@ export default function MetaDataPopup({
         </IconButton>
       </Box>
 
-      <Box sx={{ overflowY: "auto", minHeight: 0 }}>
+      <Box sx={{ overflowY: "auto", overscrollBehavior: "contain", minHeight: 0 }}>
         {rows.length === 0 ? (
           loading ? (
             <LoadingSkeleton />

@@ -247,3 +247,17 @@ describe("picking a project out of the search", () => {
     expect(screen.queryByTestId("project-card")).toBeNull();
   });
 });
+
+describe("a wheel over the widget (MAP-119)", () => {
+  it("never reaches the host page", () => {
+    render(widget());
+
+    const wheel = new WheelEvent("wheel", {
+      deltaY: 100,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    expect(field().dispatchEvent(wheel)).toBe(false);
+  });
+});

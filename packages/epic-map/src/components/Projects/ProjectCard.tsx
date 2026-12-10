@@ -179,7 +179,7 @@ export default function ProjectCard({
           <CloseIcon sx={{ fontSize: "1.5rem" }} />
         </IconButton>
       </Box>
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
         <Box
           sx={{
             padding: "0.75rem 1rem",

@@ -113,6 +113,7 @@ export default function SearchDropdown({
         zIndex: 1,
         maxHeight: SEARCH_MENU_MAX_HEIGHT,
         overflowY: "auto",
+        overscrollBehavior: "contain",
         padding: "0.25rem 0",
         backgroundColor: theme.palette.background.paper,
         border: `1px solid ${MENU_SEPARATOR}`,
