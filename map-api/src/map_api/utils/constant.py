@@ -42,6 +42,12 @@ LAYER_SOURCE_BCDC = 'bcdc'
 # widget toggles these outside the applied set while the approach is proven.
 LAYER_SOURCE_LOCAL = 'local'
 
+# A secured warehouse layer the browser draws from DataBC's SiteMinder gateway with the user's own session.
+LAYER_SOURCE_SGW = 'sgw'
+
+# Sources whose favourites are given to every user rather than starred.
+SEEDED_LAYER_SOURCES = (LAYER_SOURCE_LOCAL, LAYER_SOURCE_SGW)
+
 # How long the browser may reuse one of our vector tiles. The rows behind it
 # change when someone reloads the extract, which is on the order of months, so
 # this is short only because a stale tile is invisible until someone notices a

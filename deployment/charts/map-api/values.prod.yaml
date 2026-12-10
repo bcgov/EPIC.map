@@ -25,6 +25,9 @@ allowedAppGroups: "TRACK"
 # Serves the hosted PIP layer: favourite, tiles, records and What's here.
 showPipLayer: false
 
+# No secured layers until the map is live here with a host that passes the SGW root.
+sgwLayers: ""
+
 # EPIC.Track's API base URL for this environment, without /api/v1.
 epicTrack:
   apiUrl: ""

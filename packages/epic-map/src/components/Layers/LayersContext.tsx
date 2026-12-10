@@ -34,6 +34,7 @@ import {
   withoutFavourites,
 } from "@/components/Layers/layerUtils";
 import HostedLayer from "@/components/Layers/HostedLayer";
+import SecuredLayer from "@/components/Layers/SecuredLayer";
 import { ImportedLayersProvider } from "@/components/Layers/UserLayers/ImportedLayersContext";
 import {
   DEFAULT_LAYER_OPACITY,
@@ -48,6 +49,12 @@ import {
   localLayerId,
   LOCAL_LAYER_OBJECT_NAMES,
 } from "@/utils/localLayers";
+import { isSecuredLayerId, SECURED_LAYERS } from "@/utils/securedLayers";
+import {
+  shownFavourites,
+  useSecuredSession,
+} from "@/components/Layers/SecuredSessionContext";
+import { useMapWidget } from "@/widget/MapWidgetContext";
 
 interface LayersContextValue {
   map: MapLibreMap | null;
@@ -117,6 +124,7 @@ export function LayersProvider({
   map: MapLibreMap | null;
   children: ReactNode;
 }) {
+  const { secureGeoServerUrl } = useMapWidget();
   const {
     layers: appliedLayers,
     isPending: appliedPending,
@@ -145,7 +153,7 @@ export function LayersProvider({
   const minZooms = useLayerMinZooms(appliedObjectNames);
 
   const {
-    favourites,
+    favourites: allFavourites,
     isPending: favouritesPending,
     error: favouritesError,
     pendingIds: favouritePendingIds,
@@ -154,6 +162,13 @@ export function LayersProvider({
     removeFavourite,
     moveFavourite,
   } = useFavouriteLayers();
+
+  // Secured rows appear once SGW says this user may read them.
+  const securedSession = useSecuredSession();
+  const favourites = useMemo(
+    () => shownFavourites(allFavourites, securedSession),
+    [allFavourites, securedSession],
+  );
 
   const {
     folders,
@@ -330,9 +345,13 @@ export function LayersProvider({
     (layer: CatalogueLayer) => {
       if (pendingIds.has(layer.id)) return;
 
-      // A hosted layer is drawn from our own tiles and stored nowhere, so this
-      // is the whole of switching it on: HostedLayer follows the set.
-      if (isLocalLayer(layer.objectName)) {
+      // Secured layers need the host's SGW root to be drawn at all.
+      const secured = isSecuredLayerId(layer.id);
+      if (secured && !secureGeoServerUrl) return;
+
+      // A hosted or secured layer is stored nowhere, so this is the whole of
+      // switching it on: HostedLayer and SecuredLayer follow the set.
+      if (secured || isLocalLayer(layer.objectName)) {
         const on = visibleIds.has(layer.id);
         if (!on && visibleIds.size >= MAX_VISIBLE_LAYERS) return;
         setLocalVisibleIds((current) => {
@@ -355,7 +374,7 @@ export function LayersProvider({
         opacitiesRef.current[layer.id] ?? DEFAULT_LAYER_OPACITY,
       );
     },
-    [pendingIds, visibleIds, applyLayer, removeLayer],
+    [pendingIds, visibleIds, applyLayer, removeLayer, secureGeoServerUrl],
   );
 
   const favouriteIds = useMemo(
@@ -415,6 +434,9 @@ export function LayersProvider({
   const focusLayer = useCallback(
     (layer: CatalogueLayer) => {
       if (!map || !layer.objectName) return;
+
+      // Not yet: map-api cannot read SGW, and browser-side focus is a follow-up.
+      if (isSecuredLayerId(layer.id)) return;
 
       // A hosted layer is province-wide, so fitting its features would frame
       // all of BC and draw the same blank map. The zoom is the whole promise.
@@ -540,6 +562,9 @@ export function LayersProvider({
       {/* Inside the provider: each follows its own row through the context. */}
       {LOCAL_LAYER_OBJECT_NAMES.map((objectName) => (
         <HostedLayer key={objectName} objectName={objectName} />
+      ))}
+      {SECURED_LAYERS.map((spec) => (
+        <SecuredLayer key={spec.objectName} spec={spec} />
       ))}
       <ImportedLayersProvider map={map}>{children}</ImportedLayersProvider>
     </LayersContext.Provider>

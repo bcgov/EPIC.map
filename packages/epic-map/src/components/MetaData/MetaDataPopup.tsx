@@ -34,7 +34,7 @@ import {
   type MetaDataRow,
   type PopupPlacement,
 } from "@/components/MetaData/metaDataUtils";
-import { recordNoun } from "@/utils/localLayers";
+import { layerRecordNoun } from "@/utils/securedLayers";
 
 const ZOOM_HINT_COLOR = "#8A6A01";
 
@@ -663,7 +663,7 @@ function FeatureDetail({
         feature={feature}
         layerFailed={row.status === "error"}
         retrying={row.retrying}
-        noun={recordNoun(row.layer.objectName)}
+        noun={layerRecordNoun(row.layer)}
         onRetry={() => onRetry(option)}
       />
     </Box>

@@ -21,11 +21,15 @@ import {
   ToolPanel,
 } from "@/components/MapTools/ToolPanel";
 import WhatsHereResults from "@/components/MapTools/WhatsHereResults";
-import { searchedLayers, toGroups, whatsHereRequest } from "@/components/MapTools/whatsHere";
+import {
+  nothingToSearchMessage,
+  searchedLayers,
+  toGroups,
+  whatsHereRequest,
+} from "@/components/MapTools/whatsHere";
 
 export const SELECT_AREA_HINT = "Click projects or components on the map to add them.";
 
-const NO_LAYERS_MESSAGE = "Switch on a layer in the Layers panel to see what is here.";
 const FAILED_MESSAGE = "The layers could not be searched. Please try again.";
 
 const SelectedList = () => {
@@ -120,7 +124,7 @@ const useRunWhatsHere = () => {
     });
     const queryId = startQuery();
     if (layers.length === 0) {
-      failQuery(queryId, NO_LAYERS_MESSAGE);
+      failQuery(queryId, nothingToSearchMessage(visibleIds));
       return;
     }
     search(whatsHereRequest(selected.map(({ featureId }) => featureId), layers))

@@ -273,6 +273,9 @@ class _Config():  # pylint: disable=too-few-public-methods
     # Serves the hosted PIP layer: favourite, tiles, records and What's here.
     SHOW_PIP_LAYER = (os.getenv('SHOW_PIP_LAYER') or '').strip().lower() == 'true'
 
+    # Secured layers every user is given a favourite of, drawn from SGW by the browser.
+    SGW_LAYERS = parse_csv(os.getenv('SGW_LAYERS'))
+
 
 class DevConfig(_Config):  # pylint: disable=too-few-public-methods
     """Dev Config."""
@@ -316,6 +319,8 @@ class TestConfig(_Config):  # pylint: disable=too-few-public-methods
     ALLOWED_CLIENT_IDS = list(TEST_ALLOWED_CLIENT_IDS)
     ALLOWED_APP_GROUPS = ['TRACK']
     SHOW_PIP_LAYER = True
+    # Off so the suite's single seeded row is the hosted PIP; tests switch these on.
+    SGW_LAYERS = []
 
     JWT_OIDC_TEST_MODE = True
     # JWT_OIDC_ISSUER = _get_config('JWT_OIDC_TEST_ISSUER')

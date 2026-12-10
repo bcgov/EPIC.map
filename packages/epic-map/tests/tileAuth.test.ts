@@ -121,3 +121,69 @@ describe("createTileRequestAuthorizer", () => {
     await expect(authorize(TILE_URL)).resolves.toEqual({ url: TILE_URL });
   });
 });
+
+describe("SGW requests", () => {
+  const SGW_ROOT = "https://test.apps.gov.bc.ca/ext/sgw";
+  const SGW_TILE = `${SGW_ROOT}/geo.allgov?SERVICE=WMS&REQUEST=GetMap&LAYERS=WHSE_X.Y`;
+
+  const sgwAuthorizer = (
+    apiBase = API_BASE,
+    getAccessToken = vi.fn(() => Promise.resolve("a-token")),
+  ) => ({
+    getAccessToken,
+    authorize: createTileRequestAuthorizer(apiBase, getAccessToken, SGW_ROOT),
+  });
+
+  it("sends the session cookie synchronously, with no headers", () => {
+    const { authorize, getAccessToken } = sgwAuthorizer();
+
+    expect(authorize(SGW_TILE)).toEqual({
+      url: SGW_TILE,
+      credentials: "include",
+    });
+    expect(getAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("returns a fresh object for each request", () => {
+    // MapLibre adds its own accept header to the object it is handed.
+    const { authorize } = sgwAuthorizer();
+
+    expect(authorize(SGW_TILE)).not.toBe(authorize(SGW_TILE));
+  });
+
+  it("never gives an SGW url the token, even under the api base", () => {
+    const { authorize, getAccessToken } = sgwAuthorizer(
+      "https://test.apps.gov.bc.ca",
+    );
+
+    expect(authorize(SGW_TILE)).toEqual({
+      url: SGW_TILE,
+      credentials: "include",
+    });
+    expect(getAccessToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "https://test.apps.gov.bc.ca/ext/sgwx/geo.allgov?x=1",
+    "https://test.apps.gov.bc.ca.attacker.test/ext/sgw/geo.allgov",
+    "https://apps.gov.bc.ca/ext/sgw/geo.allgov",
+  ])("leaves a lookalike untouched: %s", (url) => {
+    const { authorize, getAccessToken } = sgwAuthorizer();
+
+    expect(authorize(url)).toBeUndefined();
+    expect(getAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("sends SGW urls as-is when the host gave no root", () => {
+    expect(authorizer()(SGW_TILE)).toBeUndefined();
+  });
+
+  it("still authorizes map-api tiles", async () => {
+    const { authorize } = sgwAuthorizer();
+
+    await expect(authorize(TILE_URL)).resolves.toEqual({
+      url: TILE_URL,
+      headers: { Authorization: "Bearer a-token" },
+    });
+  });
+});

@@ -799,3 +799,95 @@ def test_a_hidden_hosted_layer_does_not_count_toward_the_cap(app, client, jwt, s
     response = client.post(ENDPOINT, json=bcdc_layer_payload(), headers=headers)
 
     assert response.status_code == HTTPStatus.CREATED
+
+
+PIP = 'WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP'
+FN_ZONES = 'WHSE_HUMAN_CULTURAL_ECONOMIC.FN_TERRITORIAL_WS_ZONES_SP'
+RAAD = 'WHSE_ARCHAEOLOGY.RAAD_TFM_SITE'
+
+
+def enable_sgw(app, monkeypatch, *names):
+    """Switch these secured layers on for this test."""
+    monkeypatch.setitem(app.config, 'SGW_LAYERS', list(names))
+
+
+def secured(client, headers):
+    """Only the favourites drawn from SGW."""
+    return [row for row in listed(client, headers) if row['source'] == 'sgw']
+
+
+def test_listed_secured_layers_are_seeded(app, client, jwt, session, monkeypatch):
+    """Given like the hosted layer, in SGW_LAYERS order."""
+    enable_sgw(app, monkeypatch, FN_ZONES, RAAD)
+    given = secured(client, factory_auth_header(jwt))
+
+    assert [row['object_name'] for row in given] == [FN_ZONES, RAAD]
+    assert all(row['restricted'] and row['package_id'] == '' for row in given)
+
+
+def test_an_unlisted_secured_layer_is_not_seeded(app, client, jwt, session, monkeypatch):
+    """Only what the environment lists."""
+    enable_sgw(app, monkeypatch, RAAD)
+    headers = factory_auth_header(jwt)
+
+    assert [row['object_name'] for row in secured(client, headers)] == [RAAD]
+    assert UserFavouriteLayer.query.filter_by(source='sgw').count() == 1
+
+
+def test_a_secured_layer_is_seeded_once(app, client, jwt, session, monkeypatch):
+    """Every GET seeds, so the second must find the row already there."""
+    enable_sgw(app, monkeypatch, RAAD)
+    headers = factory_auth_header(jwt)
+    client.get(ENDPOINT, headers=headers)
+
+    assert len(secured(client, headers)) == 1
+
+
+def test_a_secured_layer_cannot_be_unstarred(app, client, jwt, session, monkeypatch):
+    """Given, not starred, like the hosted layer."""
+    enable_sgw(app, monkeypatch, RAAD)
+    headers = factory_auth_header(jwt)
+    given = secured(client, headers)[0]
+
+    response = client.delete(f"{ENDPOINT}/{given['id']}", headers=headers)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_a_secured_layer_taken_off_the_list_comes_back_in_its_folder(app, client, jwt, session, monkeypatch):
+    """Hidden, not deleted."""
+    enable_sgw(app, monkeypatch, RAAD)
+    headers = factory_auth_header(jwt)
+    folder = new_folder(client, headers)
+    move(client, headers, secured(client, headers)[0], folder['id'])
+
+    enable_sgw(app, monkeypatch)
+    assert secured(client, headers) == []
+
+    enable_sgw(app, monkeypatch, RAAD)
+    assert [row['folder_id'] for row in secured(client, headers)] == [folder['id']]
+
+
+def test_the_hosted_and_secured_pip_rows_coexist(app, client, jwt, session, monkeypatch):
+    """Same object, two sources, two rows."""
+    enable_sgw(app, monkeypatch, PIP)
+
+    rows = [row for row in seeded(client, factory_auth_header(jwt)) if row['object_name'] == PIP]
+
+    assert sorted(row['source'] for row in rows) == ['local', 'sgw']
+
+
+def test_a_hidden_secured_layer_does_not_count_toward_the_cap(app, client, jwt, session, monkeypatch):
+    """The cap is on what the user can see."""
+    hide_pip(app, monkeypatch)
+    enable_sgw(app, monkeypatch, RAAD)
+    headers = factory_auth_header(jwt)
+    listed(client, headers)
+    enable_sgw(app, monkeypatch)
+    monkeypatch.setattr(
+        'map_api.services.user_favourite_layer_service.MAX_FAVOURITE_LAYERS', 1
+    )
+
+    response = client.post(ENDPOINT, json=bcdc_layer_payload(), headers=headers)
+
+    assert response.status_code == HTTPStatus.CREATED

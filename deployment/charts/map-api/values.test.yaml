@@ -21,8 +21,15 @@ allowedClientIds: "epic-centre,epic-map"
 # Temporary gate while testers come in: a role under these groups, e.g. /TRACK/VIEWER. NO_ROLE grants nothing.
 allowedAppGroups: "TRACK"
 
-# Serves the hosted PIP layer: favourite, tiles, records and What's here.
-showPipLayer: true
+# Off: PIP is drawn from SGW now (sgwLayers). The hosted copy stays in the code.
+showPipLayer: false
+
+# Secured layers every user is given, drawn by the browser from SGW with their
+# own SiteMinder session. Wrapped lines are fine: map-api strips the spaces.
+sgwLayers: >-
+  WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP,
+  WHSE_HUMAN_CULTURAL_ECONOMIC.FN_TERRITORIAL_WS_ZONES_SP,
+  WHSE_ARCHAEOLOGY.RAAD_TFM_SITE
 
 # EPIC.Track's API base URL for this environment, without /api/v1. The project
 # dots come from it, and the EAO footprints are filtered to the projects those
@@ -30,12 +37,14 @@ showPipLayer: true
 epicTrack:
   apiUrl: "https://epictrack-api-c8b80a-test.apps.gold.devops.gov.bc.ca"
 
-# The hosted-layer ingest. Both layers run, as in dev, so both deliveries have
-# to be in the bucket this namespace's map-ingest-s3 names - PIP's .gpkg and
-# its .lyrx, and EAO's .gpkg. A layer whose delivery is absent fails its
-# CronJob every morning rather than doing nothing.
+# The hosted-layer ingest, EAO only as in dev: PIP comes from SGW. EAO's .gpkg
+# has to be in the bucket this namespace's map-ingest-s3 names; an absent
+# delivery fails the CronJob every morning rather than doing nothing.
 ingest:
   enabled: true
+  layers:
+    - layer: eao
+      schedule: "30 9 * * *"
 
 resources:
   cpu:

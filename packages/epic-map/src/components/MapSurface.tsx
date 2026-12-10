@@ -16,6 +16,7 @@ import { MeasureProvider } from "@/components/MapTools/MeasureContext";
 import { SelectAreaProvider } from "@/components/MapTools/SelectAreaContext";
 import ProjectsControl from "@/components/Projects/ProjectsControl";
 import { LayersProvider } from "@/components/Layers/LayersContext";
+import { SecuredSessionProvider } from "@/components/Layers/SecuredSessionContext";
 import { RevealedComponentsProvider } from "@/components/Projects/RevealedComponentsContext";
 import { carryWidgetLayers } from "@/components/Layers/layerUtils";
 import { constrainToBC } from "@/utils/camera";
@@ -171,28 +172,30 @@ export default function MapSurface({
       ) : (
         <>
           <Box ref={containerRef} sx={{ width: "100%", height: "100%" }} />
-          <SelectAreaProvider>
-            <MeasureProvider>
-              <RevealedComponentsProvider>
-                <LayersProvider map={map}>
-                  <LayersControl />
-                  <MetaDataControl />
-                  <MapToolsControl map={map} insetRight={cardInset} />
-                </LayersProvider>
-                <ProjectsControl
-                  map={map}
-                  selectedId={selectedProjectId}
-                  onSelect={onProjectSelect}
-                />
-              </RevealedComponentsProvider>
-            </MeasureProvider>
-          </SelectAreaProvider>
-          <BasemapSwitch
-            current={basemap}
-            onSelect={setBasemap}
-            insetRight={cardInset}
-          />
-          <MapMessage insetRight={cardInset} />
+          <SecuredSessionProvider map={map}>
+            <SelectAreaProvider>
+              <MeasureProvider>
+                <RevealedComponentsProvider>
+                  <LayersProvider map={map}>
+                    <LayersControl />
+                    <MetaDataControl />
+                    <MapToolsControl map={map} insetRight={cardInset} />
+                  </LayersProvider>
+                  <ProjectsControl
+                    map={map}
+                    selectedId={selectedProjectId}
+                    onSelect={onProjectSelect}
+                  />
+                </RevealedComponentsProvider>
+              </MeasureProvider>
+            </SelectAreaProvider>
+            <BasemapSwitch
+              current={basemap}
+              onSelect={setBasemap}
+              insetRight={cardInset}
+            />
+            <MapMessage insetRight={cardInset} />
+          </SecuredSessionProvider>
         </>
       )}
     </Box>
