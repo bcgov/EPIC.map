@@ -21,15 +21,8 @@ allowedClientIds: "epic-centre,epic-map"
 # Temporary gate while testers come in: a role under these groups, e.g. /TRACK/VIEWER. NO_ROLE grants nothing.
 allowedAppGroups: "TRACK"
 
-# Off: PIP is drawn from SGW now (sgwLayers). The hosted copy stays in the code.
-showPipLayer: false
-
-# Secured layers every user is given, drawn by the browser from SGW with their
-# own SiteMinder session. Wrapped lines are fine: map-api strips the spaces.
-sgwLayers: >-
-  WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP,
-  WHSE_HUMAN_CULTURAL_ECONOMIC.FN_TERRITORIAL_WS_ZONES_SP,
-  WHSE_ARCHAEOLOGY.RAAD_TFM_SITE
+# Serves the hosted PIP layer: favourite, tiles, records and What's here.
+showPipLayer: true
 
 # EPIC.Track's API base URL for this environment, without /api/v1.
 epicTrack:
@@ -64,8 +57,3 @@ rollout:
 # defaults in values.yaml schedule with room to spare.
 ingest:
   enabled: true
-  # EAO only: PIP comes from SGW, so its delivery is no longer loaded. Replaces
-  # the default list rather than merging with it.
-  layers:
-    - layer: eao
-      schedule: "30 9 * * *"

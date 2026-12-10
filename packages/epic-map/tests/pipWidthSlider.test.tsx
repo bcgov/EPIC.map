@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CatalogueLayer } from "@/api/useCatalogueSearch";
 import { PIP_OBJECT_NAME, localLayerId } from "@/utils/localLayers";
-import { securedLayerId } from "@/utils/securedLayers";
 
 const setOpacity = vi.fn();
 const setLineWidth = vi.fn();
@@ -23,11 +22,8 @@ vi.mock("@/components/Layers/LayersContext", () => ({
 }));
 
 // A date is a request; this file is about the slider above it.
-const localLayerInfo = vi.fn<(objectName: string | null) => { data: undefined }>(
-  () => ({ data: undefined }),
-);
 vi.mock("@/api/useLocalLayerInfo", () => ({
-  useLocalLayerInfo: (objectName: string | null) => localLayerInfo(objectName),
+  useLocalLayerInfo: () => ({ data: undefined }),
 }));
 
 const { default: LayerInfo } = await import(
@@ -50,7 +46,6 @@ afterEach(() => {
   cleanup();
   setOpacity.mockClear();
   setLineWidth.mockClear();
-  localLayerInfo.mockClear();
   state.lineWidths = {};
 });
 
@@ -121,26 +116,5 @@ describe("every other layer's adjustment slider", () => {
 
     expect(setOpacity).toHaveBeenCalledWith(warehouse.id, 40);
     expect(setLineWidth).not.toHaveBeenCalled();
-  });
-});
-
-describe("the SGW PIP layer's adjustment slider", () => {
-  const sgwPip = {
-    id: securedLayerId(PIP_OBJECT_NAME),
-    objectName: PIP_OBJECT_NAME,
-  } as CatalogueLayer;
-
-  it("is an opacity, since SGW draws a raster", () => {
-    render(<LayerInfo layer={sgwPip} />);
-
-    expect(screen.getByText("Opacity")).toBeTruthy();
-    expect(screen.queryByText("Line width")).toBeNull();
-  });
-
-  it("does not ask map-api about the hosted layer of the same name", () => {
-    render(<LayerInfo layer={sgwPip} />);
-
-    expect(localLayerInfo).toHaveBeenCalledWith(null);
-    expect(localLayerInfo).not.toHaveBeenCalledWith(PIP_OBJECT_NAME);
   });
 });

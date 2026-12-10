@@ -10,17 +10,8 @@ import {
   type LocalFeatureRef,
 } from "@/api/useLocalLayerFeatures";
 import { useMetaData } from "@/api/useMetaData";
-import {
-  useSecuredFeatures,
-  useSecuredGeometry,
-  type SecuredGeometryTarget,
-} from "@/api/useSecuredFeatures";
 import MetaDataPopup from "@/components/MetaData/MetaDataPopup";
 import { localRows, type LocalHit } from "@/components/MetaData/localRows";
-import {
-  securedRows,
-  withSecuredGeometry,
-} from "@/components/MetaData/securedRows";
 import {
   boundsOutOfView,
   clickBox,
@@ -41,7 +32,6 @@ import {
   type PopupPlacement,
 } from "@/components/MetaData/metaDataUtils";
 import { useLayers } from "@/components/Layers/LayersContext";
-import { useSecuredSession } from "@/components/Layers/SecuredSessionContext";
 import {
   hideHighlight,
   importedLayerIdOf,
@@ -67,13 +57,6 @@ import {
   localLayerId,
   type HostedLayerSpec,
 } from "@/utils/localLayers";
-import {
-  SECURED_LAYERS,
-  isSecuredLayerId,
-  securedLayerId,
-  type SecuredLayerSpec,
-} from "@/utils/securedLayers";
-import { identifyProperties } from "@/utils/sgw";
 
 const POPUP_WIDTH_PX = 320;
 
@@ -88,17 +71,6 @@ interface LocalClick {
   hits: LocalHit[];
 }
 
-/** A secured layer on the map at a click, asked of SGW from the browser. */
-interface SecuredClick {
-  spec: SecuredLayerSpec;
-  layerId: string;
-  layerName: string;
-  /** The columns identify may ask for. */
-  properties: string[];
-  /** The column its shape is fetched by, or null if the schema named none. */
-  geometryProperty: string | null;
-}
-
 interface MetaDataClick {
   /** Remounts the popup per click, so a drag or scroll does not carry over. */
   key: number;
@@ -110,8 +82,6 @@ interface MetaDataClick {
   imported: MetaDataRow[];
   /** Hosted features under the click, whose records are then asked for. */
   local: LocalClick[];
-  /** Secured layers on the map, asked of SGW since their tiles are images. */
-  secured: SecuredClick[];
 }
 
 /**
@@ -161,35 +131,6 @@ export default function MetaDataControl() {
 
   const hostedRef = useRef(hostedShown);
   hostedRef.current = hostedShown;
-
-  const { access, schemas } = useSecuredSession();
-
-  /** The secured layers on the map that SGW says this user may read. */
-  const securedShown = useMemo(
-    () =>
-      SECURED_LAYERS.flatMap((spec): SecuredClick[] => {
-        const layerId = securedLayerId(spec.objectName);
-        const schema = schemas[layerId];
-        const layerName = favourites.find(
-          (entry) => entry.id === layerId,
-        )?.name;
-        if (!schema || !layerName) return [];
-        if (access[layerId] !== "ok" || !visibleIds.has(layerId)) return [];
-        return [
-          {
-            spec,
-            layerId,
-            layerName,
-            properties: identifyProperties(schema, spec.properties),
-            geometryProperty: schema.geometryProperty,
-          },
-        ];
-      }),
-    [favourites, visibleIds, access, schemas],
-  );
-
-  const securedRef = useRef(securedShown);
-  securedRef.current = securedShown;
 
   const { tool } = useSelectArea();
   const { placing } = useMeasure();
@@ -299,15 +240,7 @@ export default function MetaDataControl() {
         },
       );
 
-      // A raster has no features to query, so every secured layer on it is asked.
-      const secured = securedRef.current;
-
-      if (
-        layers.length === 0 &&
-        imported.length === 0 &&
-        local.length === 0 &&
-        secured.length === 0
-      ) {
+      if (layers.length === 0 && imported.length === 0 && local.length === 0) {
         setClick(null);
         return;
       }
@@ -326,7 +259,6 @@ export default function MetaDataControl() {
         layers,
         imported,
         local,
-        secured,
       });
     };
 
@@ -354,16 +286,8 @@ export default function MetaDataControl() {
     [click, visibleIds],
   );
 
-  const shownSecured = useMemo(
-    () => click?.secured.filter((entry) => visibleIds.has(entry.layerId)) ?? [],
-    [click, visibleIds],
-  );
-
   const nothingShown =
-    shown.length === 0 &&
-    shownImported.length === 0 &&
-    shownLocal.length === 0 &&
-    shownSecured.length === 0;
+    shown.length === 0 && shownImported.length === 0 && shownLocal.length === 0;
 
   const { byLayer, isError, retrying, retry } = useMetaData(
     click?.layers ?? [],
@@ -383,22 +307,8 @@ export default function MetaDataControl() {
   );
   const localDetails = useLocalLayerFeatures(localRefs);
 
-  const securedAnswers = useSecuredFeatures(shownSecured, click?.box ?? null);
-  const securedBuilt = shownSecured.map((entry) =>
-    securedRows(
-      {
-        id: entry.layerId,
-        name: entry.layerName,
-        objectName: entry.spec.objectName,
-      },
-      entry.spec,
-      entry.properties,
-      securedAnswers[entry.layerId],
-    ),
-  );
-
   // Imported and hosted layers draw above the catalogue's, so their rows lead.
-  const rowsWithoutShapes = [
+  const allRows = [
     ...shownImported,
     ...shownLocal.flatMap((entry) =>
       localRows(
@@ -412,44 +322,8 @@ export default function MetaDataControl() {
         localDetails,
       ),
     ),
-    ...securedBuilt.map(({ row }) => row),
     ...toRows(shown, byLayer, { failed: isError, retrying }),
   ];
-
-  /*
-  A secured feature's shape is fetched only once it is selected: a consultation
-  area runs to tens of thousands of vertices, repeated per nation. Which one is
-  selected is read off the rows without shapes, then its shape is put back in.
-  */
-  const selectedWithoutShape = selectedOption(
-    isEmptySoFar(rowsWithoutShapes) ? [] : visibleRows(rowsWithoutShapes),
-    chosen,
-  );
-  const shapeLayerId = selectedWithoutShape?.row.layer.id ?? null;
-  const shapeKey = selectedWithoutShape?.feature.key ?? null;
-  const shapeLayerIndex = shownSecured.findIndex(
-    (entry) => entry.layerId === shapeLayerId,
-  );
-  const shapeLayer = shownSecured[shapeLayerIndex] ?? null;
-  const shapeFeatureId =
-    shapeKey === null
-      ? null
-      : securedBuilt[shapeLayerIndex]?.featureIds[shapeKey] ?? null;
-  const geometryTarget = useMemo<SecuredGeometryTarget | null>(
-    () =>
-      shapeLayer?.geometryProperty && shapeKey && shapeFeatureId
-        ? {
-            layerId: shapeLayer.layerId,
-            featureKey: shapeKey,
-            spec: shapeLayer.spec,
-            geometryProperty: shapeLayer.geometryProperty,
-            featureId: shapeFeatureId,
-          }
-        : null,
-    [shapeLayer, shapeKey, shapeFeatureId],
-  );
-  const securedGeometry = useSecuredGeometry(geometryTarget);
-  const allRows = withSecuredGeometry(rowsWithoutShapes, securedGeometry);
 
   // The list fills as layers answer rather than all at once: a warehouse layer
   // taking its time should not hold back the ones already here.
@@ -462,10 +336,7 @@ export default function MetaDataControl() {
   }, [click, nothingShown]);
 
   const selectedLayerId = selected?.row.layer.id ?? null;
-  // A secured layer is not on openmaps, so it is never highlighted from there.
-  const selectedObjectName = isSecuredLayerId(selectedLayerId)
-    ? null
-    : selected?.row.layer.objectName ?? null;
+  const selectedObjectName = selected?.row.layer.objectName ?? null;
   const selectedFeature = selected?.feature ?? null;
   const localHighlight = shownLocal.find(
     (entry) => entry.layerId === selectedLayerId,
@@ -554,11 +425,6 @@ export default function MetaDataControl() {
    */
   const retryOption = useCallback(
     (option: MetaDataOption) => {
-      // Asked of SGW, not map-api, which cannot see it.
-      if (isSecuredLayerId(option.row.layer.id)) {
-        securedAnswers[option.row.layer.id]?.retry();
-        return;
-      }
       const { objectName } = option.row.layer;
       if (!objectName) return;
       if (option.row.status === "error") {
@@ -567,7 +433,7 @@ export default function MetaDataControl() {
       }
       localDetails[localFeatureRef(objectName, option.feature.key)]?.retry();
     },
-    [retry, localDetails, securedAnswers],
+    [retry, localDetails],
   );
 
   const close = useCallback(() => setClick(null), []);

@@ -1,13 +1,9 @@
-import { useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Box, Fade, Typography } from "@mui/material";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { useTheme } from "@mui/material/styles";
 import TertiaryLink from "@/components/Filters/TertiaryLink";
 import { useFilters } from "@/components/Filters/FiltersContext";
-import {
-  useSecuredSession,
-  type SecuredSessionValue,
-} from "@/components/Layers/SecuredSessionContext";
 import {
   BORDER_DEFAULT,
   INFO_ICON,
@@ -18,39 +14,6 @@ import {
   MAP_MESSAGE_FADE_MS,
   MAP_TOOLS_WIDTH,
 } from "@/utils/config";
-
-/** What a secured layer on the map needs said, and the one thing to do about it. */
-export interface SecuredNotice {
-  message: string;
-  action: "signIn" | "recheck" | null;
-}
-
-/** The notice for the secured layers' state, or null when there is nothing to say. */
-export const securedNotice = ({
-  problem,
-  signingIn,
-  popupBlocked,
-}: Pick<
-  SecuredSessionValue,
-  "problem" | "signingIn" | "popupBlocked"
->): SecuredNotice | null => {
-  // Still offered while waiting: a closed or lost window is reopened by it.
-  if (signingIn) {
-    return { message: "Sign in in the window that opened", action: "signIn" };
-  }
-  if (problem === "expired") {
-    return popupBlocked
-      ? { message: "Allow pop-ups to sign in again", action: "signIn" }
-      : { message: "Your IDIR session has ended", action: "signIn" };
-  }
-  if (problem === "unreachable") {
-    return {
-      message: "Restricted layers could not be reached",
-      action: "recheck",
-    };
-  }
-  return null;
-};
 
 /**
  * The message that explains an empty map, for either reason it can be empty.
@@ -66,9 +29,6 @@ export const securedNotice = ({
  * for them to have matched. The context's rules already make the two exclusive,
  * but the precedence is stated here too - two cards in one live region would
  * announce twice and give contradictory reasons for the same empty map.
- *
- * A restricted layer that stopped drawing outranks both: it needs the user to
- * act, and the projects are still there.
  *
  * Sits in the Layers button's row and is centred between it and the tool bar, so
  * none of them collide. Above the map and its markers, and below an open
@@ -88,13 +48,6 @@ export default function MapMessage({
 }) {
   const theme = useTheme();
   const { noMatches, loadFailed, clearFilters, retryProjects } = useFilters();
-  const session = useSecuredSession();
-  const notice = securedNotice(session);
-
-  // The last notice shown, so the card can fade out with its words still in it.
-  const lastNotice = useRef<SecuredNotice | null>(notice);
-  if (notice) lastNotice.current = notice;
-  const shownNotice = lastNotice.current;
 
   // Both cards are the same card but for their contents, and they sit inside
   // one live region so that either arriving is announced as a change to it.
@@ -156,19 +109,8 @@ export default function MapMessage({
         pointerEvents: "none",
       }}
     >
-      <Fade in={Boolean(notice)} timeout={MAP_MESSAGE_FADE_MS} unmountOnExit>
-        {card(
-          shownNotice?.message ?? "",
-          shownNotice?.action === "signIn" ? (
-            <TertiaryLink onClick={session.signIn}>Sign in again</TertiaryLink>
-          ) : shownNotice?.action === "recheck" ? (
-            <TertiaryLink onClick={session.recheck}>Try again</TertiaryLink>
-          ) : null,
-        )}
-      </Fade>
-
       <Fade
-        in={noMatches && !loadFailed && !notice}
+        in={noMatches && !loadFailed}
         timeout={MAP_MESSAGE_FADE_MS}
         unmountOnExit
       >
@@ -178,11 +120,7 @@ export default function MapMessage({
         )}
       </Fade>
 
-      <Fade
-        in={loadFailed && !notice}
-        timeout={MAP_MESSAGE_FADE_MS}
-        unmountOnExit
-      >
+      <Fade in={loadFailed} timeout={MAP_MESSAGE_FADE_MS} unmountOnExit>
         {card(
           "Projects could not be loaded",
           <TertiaryLink onClick={retryProjects}>Try again</TertiaryLink>,

@@ -1,8 +1,6 @@
 # c8b80a-prod
 app:
   env: prod
-  # Prod Keycloak signs in through prod SiteMinder, so prod's gateway.
-  mapSgwUrl: https://apps.gov.bc.ca/ext/sgw
 
 image:
   tag: "prod"

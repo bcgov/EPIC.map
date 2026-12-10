@@ -8,15 +8,6 @@ import type {
 } from "@/api/useWhatsHere";
 import type { ResultGroup } from "@/components/MapTools/SelectAreaContext";
 import { EAO_OBJECT_NAME, HOSTED_LAYERS, localLayerId } from "@/utils/localLayers";
-import { isSecuredLayerId } from "@/utils/securedLayers";
-
-export const NO_LAYERS_MESSAGE = "Switch on a layer in the Layers panel to see what is here.";
-
-export const SECURED_ONLY_MESSAGE = "What's here does not search IDIR layers yet.";
-
-/** Why a search found nothing to ask: map-api cannot read the secured layers that are on. */
-export const nothingToSearchMessage = (visibleIds: ReadonlySet<string>): string =>
-  [...visibleIds].some(isSecuredLayerId) ? SECURED_ONLY_MESSAGE : NO_LAYERS_MESSAGE;
 
 export interface SearchedLayer {
   kind: WhatsHereKind;
@@ -27,7 +18,7 @@ export interface SearchedLayer {
   name: string;
 }
 
-/** Switched-on layers, except EAO's own and the secured ones map-api cannot read. */
+/** Switched-on layers, except EAO's own. */
 export const searchedLayers = ({
   appliedLayers,
   favourites,

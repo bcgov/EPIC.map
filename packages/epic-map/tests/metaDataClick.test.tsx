@@ -62,11 +62,6 @@ vi.mock("@/components/Layers/UserLayers/ImportedLayersContext", () => ({
 }));
 
 vi.mock("@/api/useMetaData", () => ({ useMetaData: () => ({ data: undefined }) }));
-// No secured layer is on in these clicks; SGW is never asked.
-vi.mock("@/api/useSecuredFeatures", () => ({
-  useSecuredFeatures: () => ({}),
-  useSecuredGeometry: () => null,
-}));
 vi.mock("@/api/useLocalLayerFeatures", () => ({
   useLocalLayerFeatures: () => ({ data: undefined }),
   localFeatureRef: () => "ref",
