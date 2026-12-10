@@ -129,8 +129,14 @@ const useRunWhatsHere = () => {
   };
 };
 
+type SelectAreaPanelProps = {
+  map: MapLibreMap | null;
+  /** Clear all closes this panel, so focus needs somewhere to go. */
+  onCleared: () => void;
+};
+
 /** The Select area panel under the tool bar. */
-export default function SelectAreaPanel({ map }: { map: MapLibreMap | null }) {
+export default function SelectAreaPanel({ map, onCleared }: SelectAreaPanelProps) {
   const theme = useTheme();
   const { selected, results, queryId, clear, showInfo } = useSelectArea();
   const runWhatsHere = useRunWhatsHere();
@@ -161,7 +167,13 @@ export default function SelectAreaPanel({ map }: { map: MapLibreMap | null }) {
           </Box>
 
           <ToolFooter>
-            <Button onClick={clear} sx={secondaryButtonSx(theme)}>
+            <Button
+              onClick={() => {
+                clear();
+                onCleared();
+              }}
+              sx={secondaryButtonSx(theme)}
+            >
               Clear all
             </Button>
             {results === null && (

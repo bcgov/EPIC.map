@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { Box, Button } from "@mui/material";
 import HighlightAltOutlinedIcon from "@mui/icons-material/HighlightAltOutlined";
 import StraightenOutlinedIcon from "@mui/icons-material/StraightenOutlined";
@@ -27,13 +27,15 @@ type ToolButtonProps = {
   icon: ReactNode;
   active: boolean;
   onClick: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
 };
 
-function ToolButton({ label, icon, active, onClick }: ToolButtonProps) {
+function ToolButton({ label, icon, active, onClick, buttonRef }: ToolButtonProps) {
   const theme = useTheme();
 
   return (
     <Button
+      ref={buttonRef}
       onClick={onClick}
       aria-pressed={active}
       startIcon={icon}
@@ -113,6 +115,7 @@ export default function MapToolsControl({
   };
 
   const toolsRef = useRef<HTMLDivElement>(null);
+  const selectAreaRef = useRef<HTMLButtonElement>(null);
   useResultHighlight(map, toolsRef);
 
   // A dot still opens its project card.
@@ -181,6 +184,7 @@ export default function MapToolsControl({
             icon={<HighlightAltOutlinedIcon />}
             active={selecting}
             onClick={() => switchTo("select")}
+            buttonRef={selectAreaRef}
           />
           <ToolButton
             label="Measure"
@@ -191,7 +195,9 @@ export default function MapToolsControl({
         </Box>
 
         <Box sx={{ display: "flex", minHeight: 0 }}>
-          {selecting && <SelectAreaPanel map={map} />}
+          {selecting && (
+            <SelectAreaPanel map={map} onCleared={() => selectAreaRef.current?.focus()} />
+          )}
           {measuring && <MeasurePanel />}
         </Box>
       </Box>

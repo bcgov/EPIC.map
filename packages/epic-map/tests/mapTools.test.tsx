@@ -683,6 +683,19 @@ describe("building a selection", () => {
     expect(map.off).toHaveBeenCalledWith("click", handler);
   });
 
+  it("hands focus to the Select area button when Clear all closes the panel", async () => {
+    const map = fakeMap();
+    renderTools(map);
+    await userEvent.click(selectArea());
+    clickMap(map, BOUNDARY);
+
+    button("Clear all").focus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(selectArea().getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(selectArea());
+  });
+
   it("starts an empty selection when Select area is turned on after Clear all", async () => {
     const map = fakeMap();
     renderTools(map);
