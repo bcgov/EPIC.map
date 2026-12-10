@@ -151,19 +151,21 @@ export default function LayerInfo({ layer }: { layer: CatalogueLayer }) {
           sx={sliderSx(theme)}
         />
 
-        <Box
-          component="dl"
-          sx={{
-            display: "grid",
-            gridTemplateColumns: "4.5rem 1fr",
-            columnGap: "0.5rem",
-            rowGap: "0.25rem",
-            margin: "0.375rem 0 0",
-          }}
-        >
-          {lastUpdated && detail("Last updated", lastUpdated)}
-          {layer.description && detail("Description", layer.description)}
-        </Box>
+        {/* No description: it can run long, and View full metadata has it. */}
+        {lastUpdated && (
+          <Box
+            component="dl"
+            sx={{
+              display: "grid",
+              gridTemplateColumns: "4.5rem 1fr",
+              columnGap: "0.5rem",
+              rowGap: "0.25rem",
+              margin: "0.375rem 0 0",
+            }}
+          >
+            {detail("Last updated", lastUpdated)}
+          </Box>
+        )}
 
         {/* A layer we host has no catalogue page, so there is nothing to open. */}
         {layer.metadataUrl && (
