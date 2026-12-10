@@ -319,7 +319,16 @@ export default function MapLayersSection({
 
   useShowOnMap(components ?? NO_COMPONENTS, revealed, highlighted);
 
-  const places = useMemo(() => rowPlaces(groups), [groups]);
+  // A switched-off submission lists no rows, so none of its features picks one.
+  const places = useMemo(
+    () =>
+      new Map(
+        [...rowPlaces(groups)].filter(
+          ([, { submissionKey }]) => !hiddenSubmissions.has(submissionKey),
+        ),
+      ),
+    [groups, hiddenSubmissions],
+  );
 
   // Not through `select`: a map click selects, never deselects.
   useMapPicks(map, places, (place) => {

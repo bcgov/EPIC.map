@@ -206,6 +206,7 @@ describe("the project panel's Map Layers", () => {
 
   it("shows a row per comment where a label's comments differ", () => {
     renderSection();
+    showValueComponents();
 
     expect(screen.getAllByText("Wildlife Habitat Area")).toHaveLength(1);
     expect(screen.getByText("Data sensitive")).toBeDefined();
@@ -221,30 +222,41 @@ describe("the project panel's Map Layers", () => {
     expect((valueToggle as HTMLInputElement).checked).toBe(false);
   });
 
-  it("still lists value components while they are off the map", () => {
+  it("lists no value components while they are off, keeping the header, toggle and open section", () => {
     renderSection();
 
-    expect(screen.getByRole("button", { name: "Valued Components" })).toBeDefined();
-    expect(screen.getByText("Pacific Water Shrew")).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Valued Components" }).getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(screen.getAllByRole("heading", { level: 5 })).toHaveLength(2);
+    expect(submissionToggles()).toHaveLength(2);
+    expect(screen.queryByText("Wildlife Habitat Area")).toBeNull();
+    expect(screen.getByText("Access Route")).toBeDefined();
   });
 
-  it("puts value components on the map with their toggle", () => {
+  it("puts value components on the map and lists them with their toggle", () => {
     renderSection();
 
     showValueComponents();
 
     expect(revealed.ids).toEqual(["{P1}", "{V1}", "{V2}"]);
+    expect(screen.getByText("Pacific Water Shrew")).toBeDefined();
   });
 
-  it("takes a submission off the map with its toggle, and back on", () => {
+  it("takes a submission off the map and out of the list with its toggle, and back on", () => {
     renderSection();
     const [projectToggle] = submissionToggles();
 
     fireEvent.click(projectToggle);
     expect(revealed.ids).toEqual([]);
+    expect(screen.queryByText("Access Route")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Project Components" }).getAttribute("aria-expanded"),
+    ).toBe("true");
 
     fireEvent.click(projectToggle);
     expect(revealed.ids).toEqual(["{P1}"]);
+    expect(screen.getByText("Access Route")).toBeDefined();
   });
 
   it("takes everything off the map when the panel closes", () => {
@@ -312,6 +324,17 @@ describe("a long submission", () => {
     renderSection();
 
     expect(revealed.ids).toHaveLength(7);
+  });
+
+  it("hides Show all with the list while the submission is off", () => {
+    state.components = labels(7);
+    renderSection();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Show .* on the map$/ }));
+
+    expect(screen.queryByText("Component 1")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+    expect(revealed.ids).toEqual([]);
   });
 
   it("has no control at 5 components or fewer", () => {
@@ -426,6 +449,7 @@ describe("selecting a component", () => {
 
   it("clears the selection when the row is clicked again", () => {
     renderSection();
+    showValueComponents();
 
     fireEvent.click(row("Pacific Water Shrew"));
     fireEvent.click(row("Pacific Water Shrew"));
@@ -667,6 +691,7 @@ describe("clicking a component on the map", () => {
   it("keeps its row selected, and in view, when clicked again", () => {
     const map = fakeMap();
     renderSection(map);
+    showValueComponents();
 
     clickOnMap(map, ["{V2}"]);
     clickOnMap(map, ["{V2}"]);
@@ -737,6 +762,7 @@ describe("clicking a component on the map", () => {
   it("opens a collapsed section, and scrolls once it has opened", async () => {
     const map = fakeMap();
     renderSection(map);
+    showValueComponents();
     const section = screen.getByRole("button", { name: "Valued Components" });
     fireEvent.click(section);
 
@@ -751,9 +777,21 @@ describe("clicking a component on the map", () => {
 
   it("does not scroll for a row selected from the list", () => {
     renderSection(fakeMap());
+    showValueComponents();
 
     fireEvent.click(row("Pacific Water Shrew"));
 
+    expect(scrollIntoNearestView).not.toHaveBeenCalled();
+  });
+
+  it("picks no row of a switched-off submission", () => {
+    const map = fakeMap();
+    renderSection(map);
+
+    clickOnMap(map, ["{V2}"]);
+
+    expect(selectedRows()).toEqual([]);
+    expect(revealed.selected).toEqual([]);
     expect(scrollIntoNearestView).not.toHaveBeenCalled();
   });
 
@@ -934,6 +972,7 @@ describe("pointing at a component on the map", () => {
   it("points over a listed component, and stops off it", () => {
     const map = fakeMap();
     renderSection(map);
+    showValueComponents();
 
     moveOver(map, ["{ANOTHER_PROJECT}", "{V2}"]);
     expect(map.canvas.style.cursor).toBe("pointer");
@@ -945,12 +984,22 @@ describe("pointing at a component on the map", () => {
   it("points again after a dot's hover cleared the cursor", () => {
     const map = fakeMap();
     renderSection(map);
+    showValueComponents();
 
     moveOver(map, ["{V2}"]);
     map.canvas.style.cursor = "";
     moveOver(map, ["{V2}"]);
 
     expect(map.canvas.style.cursor).toBe("pointer");
+  });
+
+  it("does not point over a switched-off submission's component", () => {
+    const map = fakeMap();
+    renderSection(map);
+
+    moveOver(map, ["{V2}"]);
+
+    expect(map.canvas.style.cursor).toBe("");
   });
 
   it("leaves a cursor it did not set alone, a dot's included", () => {

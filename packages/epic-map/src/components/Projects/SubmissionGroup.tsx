@@ -179,8 +179,6 @@ const Selectable = ({
 
 type LabelEntryProps = {
   group: LabelGroup;
-  /** Whether its submission is switched on. */
-  submissionShown: boolean;
   controls: ComponentControls;
 };
 
@@ -188,7 +186,7 @@ type LabelEntryProps = {
  * One label. Features sharing a comment are one row; differing comments make
  * it a titled block with a row per comment, so each variant is seen.
  */
-const LabelEntry = ({ group, submissionShown, controls }: LabelEntryProps) => {
+const LabelEntry = ({ group, controls }: LabelEntryProps) => {
   const [first] = group.variants;
   const single = group.variants.length === 1;
   const labelShown = controls.isShown(group.featureIds);
@@ -201,7 +199,7 @@ const LabelEntry = ({ group, submissionShown, controls }: LabelEntryProps) => {
         {single ? (
           <Selectable
             selected={controls.selectedKey === first.key}
-            shown={submissionShown && labelShown}
+            shown={labelShown}
             onSelect={() => controls.select(first.key)}
             selectedRef={controls.selectedRowRef}
           >
@@ -246,7 +244,7 @@ const LabelEntry = ({ group, submissionShown, controls }: LabelEntryProps) => {
               >
                 <Selectable
                   selected={controls.selectedKey === variant.key}
-                  shown={submissionShown && shown}
+                  shown={shown}
                   onSelect={() => controls.select(variant.key)}
                   selectedRef={controls.selectedRowRef}
                 >
@@ -287,7 +285,7 @@ type SubmissionGroupProps = {
   controls: ComponentControls;
 };
 
-/** One submission: its header and map toggle, then its components by label. */
+/** One submission: its header and map toggle, then, while it is on, its components by label. */
 export default function SubmissionGroup({
   submission,
   shown,
@@ -347,17 +345,14 @@ export default function SubmissionGroup({
           sx={{ ...toggleSx(theme), marginRight: "0.5rem" }}
         />
       </Box>
-      <Box component="ul" sx={listSx}>
-        {shownLabels.map((group) => (
-          <LabelEntry
-            key={group.label}
-            group={group}
-            submissionShown={shown}
-            controls={controls}
-          />
-        ))}
-      </Box>
-      {collapsible && (
+      {shown && (
+        <Box component="ul" sx={listSx}>
+          {shownLabels.map((group) => (
+            <LabelEntry key={group.label} group={group} controls={controls} />
+          ))}
+        </Box>
+      )}
+      {shown && collapsible && (
         <ButtonBase
           onClick={onToggleExpanded}
           aria-expanded={expanded}
