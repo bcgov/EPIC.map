@@ -58,14 +58,12 @@ def create_app(run_mode=os.getenv('FLASK_ENV', 'development')):
     """Create flask app."""
     # pylint: disable=import-outside-toplevel
     from map_api.resources import API_BLUEPRINT, DOC_PATHS, DOCS_ENABLED, OPS_BLUEPRINT, URL_PREFIX
-    from map_api.services.registry_service import validate_secured_layers
 
     # Flask app initialize
     app = Flask(__name__)
 
     # All configuration are in config file
     app.config.from_object(get_named_config(run_mode))
-    validate_secured_layers(app.config['SGW_LAYERS'])
 
     # One list of browser origins per environment, covering every EPIC
     # application that embeds the map - see CORS_ORIGINS in config.py.

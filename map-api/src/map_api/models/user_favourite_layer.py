@@ -26,7 +26,7 @@ from __future__ import annotations
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-from map_api.utils.constant import SEEDED_LAYER_SOURCES
+from map_api.utils.constant import LAYER_SOURCE_LOCAL
 
 from .base_model import BaseModel
 from .catalogue_layer_reference import CatalogueLayerReference
@@ -121,29 +121,29 @@ class UserFavouriteLayer(CatalogueLayerReference, BaseModel):
     def restricted(self) -> bool:
         """Whether this is a favourite the user is not allowed to unstar.
 
-        A hosted or secured layer rather than one they starred: it is put in
-        their favourites for them, so there is no act of theirs to undo.
+        A layer we host rather than one they starred: it is put in their
+        favourites for them, so there is no act of theirs to undo.
         """
-        return self.source in SEEDED_LAYER_SOURCES
+        return self.source == LAYER_SOURCE_LOCAL
 
     @classmethod
-    def ensure_seeded(cls, user_id: int, source: str, object_name: str, display_name: str) -> UserFavouriteLayer:
-        """Return this user's favourite of a given layer, adding it if it is not there.
+    def ensure_local(cls, user_id: int, object_name: str, display_name: str) -> UserFavouriteLayer:
+        """Return this user's favourite of a hosted layer, adding it if it is not there.
 
         Only the row is seeded. Where it is filed is the user's, so a row that
         already exists is returned untouched - including one they have moved
         into a folder of their own.
 
-        `package_id` is empty because a given layer has no catalogue dataset
+        `package_id` is empty because a hosted layer has no catalogue dataset
         behind it. The client reads `source` rather than guessing from that.
         """
-        existing = cls.find_reference(user_id, source, object_name)
+        existing = cls.find_reference(user_id, LAYER_SOURCE_LOCAL, object_name)
         if existing is not None:
             return existing
 
         row = cls(
             user_id=user_id,
-            source=source,
+            source=LAYER_SOURCE_LOCAL,
             package_id='',
             object_name=object_name,
             display_name=display_name,
@@ -159,7 +159,7 @@ class UserFavouriteLayer(CatalogueLayerReference, BaseModel):
             db.session.commit()
             return row
         except IntegrityError:
-            seeded = cls.find_reference(user_id, source, object_name)
+            seeded = cls.find_reference(user_id, LAYER_SOURCE_LOCAL, object_name)
             if seeded is None:
                 raise
             return seeded

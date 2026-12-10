@@ -84,7 +84,7 @@ const organizationType = (value: unknown): string | null => {
  * warehouse records one mapping source and one contact type per area - and they
  * belong beside the contact who is being looked at.
  */
-export const pipAttributes = (
+const pipAttributes = (
   detail: LocalFeatureDetail,
   contact: Record<string, unknown>,
 ): MetaDataAttribute[] =>

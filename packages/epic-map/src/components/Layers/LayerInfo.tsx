@@ -11,7 +11,6 @@ import {
   MIN_LAYER_LINE_WIDTH,
 } from "@/utils/config";
 import { hasWidthSlider, isLocalLayer } from "@/utils/localLayers";
-import { isSecuredLayerId } from "@/utils/securedLayers";
 import { formatDate } from "@/utils/text";
 
 /**
@@ -66,15 +65,12 @@ export default function LayerInfo({ layer }: { layer: CatalogueLayer }) {
 
   const opacity = opacities[layer.id] ?? DEFAULT_LAYER_OPACITY;
 
-  // A secured layer is SGW's raster, whatever its object name is hosted as.
-  const secured = isSecuredLayerId(layer.id);
-
   // One slider, a width instead of an opacity for a layer drawn as outlines.
-  const width = !secured && hasWidthSlider(layer.objectName);
+  const width = hasWidthSlider(layer.objectName);
   const lineWidth = lineWidths[layer.id] ?? DEFAULT_LAYER_LINE_WIDTH;
 
   // A hosted layer is dated by its delivered file, not a catalogue record.
-  const hosted = !secured && isLocalLayer(layer.objectName);
+  const hosted = isLocalLayer(layer.objectName);
   const { data: hostedInfo } = useLocalLayerInfo(
     hosted ? (layer.objectName as string) : null,
   );

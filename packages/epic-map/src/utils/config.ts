@@ -202,25 +202,18 @@ export const CATALOGUE_SEARCH_DEBOUNCE_MS = 400;
 export const WMS_TILE_SIZE_PX = 512;
 
 /**
- * GetMap tiles for one layer at one WMS endpoint, as a MapLibre raster template.
+ * WMS tiles for a BCGW object, as a MapLibre raster template.
  *
  * EPSG:3857 with a `{bbox-epsg-3857}` placeholder is what MapLibre substitutes
  * per tile; WMS 1.1.1 is used because it takes `SRS`, which openmaps honours.
  */
-export const wmsGetMapUrl = (endpoint: string, layerName: string): string =>
-  `${endpoint}?` +
+export const wmsTileUrl = (objectName: string): string =>
+  `https://openmaps.gov.bc.ca/geo/pub/${objectName}/ows?` +
   "SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1" +
-  `&LAYERS=${layerName}` +
+  `&LAYERS=pub:${objectName}` +
   "&FORMAT=image/png&TRANSPARENT=TRUE" +
   `&WIDTH=${WMS_TILE_SIZE_PX}&HEIGHT=${WMS_TILE_SIZE_PX}&SRS=EPSG:3857` +
   "&BBOX={bbox-epsg-3857}";
-
-/** WMS tiles for a public BCGW object, from its openmaps endpoint. */
-export const wmsTileUrl = (objectName: string): string =>
-  wmsGetMapUrl(
-    `https://openmaps.gov.bc.ca/geo/pub/${objectName}/ows`,
-    `pub:${objectName}`,
-  );
 
 /**
  * Deepest zoom map-api generates a vector tile for.
@@ -615,21 +608,3 @@ export const DEFAULT_PLACE_ZOOM = 12;
  * point can honestly support.
  */
 export const PROJECT_ZOOM = 11;
-
-/**
- * How long a check of what the user may read on SGW is trusted. Grants change
- * rarely; an expired session is caught by failing tiles, not by this.
- */
-export const SGW_ACCESS_STALE_MS = 30 * 60 * 1000;
-
-/** How soon a failing secured tile may ask SGW again about the same layer. */
-export const SGW_RECHECK_MS = 60_000;
-
-/** How often a sign-in window is checked for the session coming back. */
-export const SGW_SIGN_IN_POLL_MS = 2_000;
-
-/** How long a sign-in window is waited on before the notice offers it again. */
-export const SGW_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
-
-/** Most features one secured layer answers a click with; consultation areas stack deep. */
-export const SGW_IDENTIFY_COUNT = 100;

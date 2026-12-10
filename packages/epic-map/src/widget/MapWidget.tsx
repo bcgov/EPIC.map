@@ -9,7 +9,6 @@ import {
 import { createApiClient } from "@/utils/apiClient";
 import { createPublicClient } from "@/utils/publicClient";
 import { createTileRequestAuthorizer } from "@/utils/tileAuth";
-import { normaliseSgwRoot } from "@/utils/sgw";
 import { decodeHostIdentity, type HostIdentity } from "@/utils/identity";
 import { FiltersProvider } from "@/components/Filters/FiltersContext";
 import MapSearchBar from "@/components/MapSearchBar";
@@ -37,7 +36,6 @@ export const MapWidget = ({
   projectId,
   initialExtent,
   basemapStyles,
-  secureGeoServerUrl,
   height = "100%",
   onFeatureSelect,
   onError,
@@ -80,20 +78,12 @@ export const MapWidget = ({
   // useMemo rather than useState: MapLibre reads transformRequest once, when
   // the map is constructed, so this has to keep its identity or MapSurface
   // rebuilds the entire map on every render.
-  // A string, so an unchanged prop keeps the authorizer and the map as they are.
-  const sgwRoot = useMemo(
-    () => normaliseSgwRoot(secureGeoServerUrl),
-    [secureGeoServerUrl],
-  );
-
   const authorizeTileRequest = useMemo(
     () =>
-      createTileRequestAuthorizer(
-        apiBaseUrl,
-        () => callbacks.current.getAccessToken(),
-        sgwRoot,
+      createTileRequestAuthorizer(apiBaseUrl, () =>
+        callbacks.current.getAccessToken(),
       ),
-    [apiBaseUrl, sgwRoot],
+    [apiBaseUrl],
   );
 
   const api = useMemo(
@@ -127,7 +117,6 @@ export const MapWidget = ({
   const contextValue = useMemo<MapWidgetContextValue>(
     () => ({
       apiBaseUrl,
-      secureGeoServerUrl: sgwRoot,
       clientId,
       api,
       publicApi,
@@ -143,7 +132,6 @@ export const MapWidget = ({
     }),
     [
       apiBaseUrl,
-      sgwRoot,
       clientId,
       api,
       publicApi,
