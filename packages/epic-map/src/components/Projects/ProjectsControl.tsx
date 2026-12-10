@@ -4,7 +4,6 @@ import type {
   LngLat,
   Map as MapLibreMap,
   MapMouseEvent,
-  MapStyleImageMissingEvent,
 } from "maplibre-gl";
 import { useProjectFeatures } from "@/api/useProjects";
 import { useFilters } from "@/components/Filters/FiltersContext";
@@ -104,8 +103,6 @@ export default function ProjectsControl({
   useEffect(() => {
     if (!map) return undefined;
 
-    const onImageMissing = (event: MapStyleImageMissingEvent) =>
-      addMissingProjectImage(map, event);
     const onStyleData = () => {
       keepProjectsOnTop(map);
       // A basemap switch rebuilds the style, so the name is worked out again
@@ -161,7 +158,7 @@ export default function ProjectsControl({
       if (hovered.current) place(hovered.current);
     };
 
-    map.on("styleimagemissing", onImageMissing);
+    map.setMissingStyleImageResolver((id) => addMissingProjectImage(map, id));
     map.on("styledata", onStyleData);
     map.on("click", onClick);
     map.on("mouseenter", PROJECTS_LAYER_ID, onEnter);
@@ -169,7 +166,7 @@ export default function ProjectsControl({
     map.on("mouseleave", PROJECTS_LAYER_ID, onLeave);
     map.on("move", onCameraMove);
     return () => {
-      map.off("styleimagemissing", onImageMissing);
+      map.setMissingStyleImageResolver(null);
       map.off("styledata", onStyleData);
       map.off("click", onClick);
       map.off("mouseenter", PROJECTS_LAYER_ID, onEnter);

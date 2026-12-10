@@ -75,6 +75,9 @@ vi.mock("@/components/Projects/ProjectCard", () => {
 const { default: ProjectsControl } = await import(
   "@/components/Projects/ProjectsControl"
 );
+const { addMissingProjectImage } = await import(
+  "@/components/Projects/projectUtils"
+);
 
 const features = (ids: number[]): ProjectFeatures => ({
   type: "FeatureCollection",
@@ -92,6 +95,7 @@ const dot = (id: number) => ({
 const fakeMap = (dots: unknown[]) => ({
   on: vi.fn(),
   off: vi.fn(),
+  setMissingStyleImageResolver: vi.fn(),
   getLayer: (id: string) => ({ id }),
   queryRenderedFeatures: () => dots,
   project: () => ({ x: 120, y: 80 }),
@@ -225,5 +229,26 @@ describe("the name on hover", () => {
     );
 
     expect(screen.queryByText("Project 1")).toBeNull();
+  });
+});
+
+// MapLibre 6 answers a tile before firing styleimagemissing, so a dot added there leaves that tile blank.
+describe("the dot images", () => {
+  it("are drawn by the missing-image resolver, cleared on unmount", () => {
+    const map = fakeMap([]);
+    const view = render(
+      <ProjectsControl map={map as never} selectedId={null} onSelect={vi.fn()} />,
+    );
+
+    const resolve = map.setMissingStyleImageResolver.mock.calls[0][0];
+    resolve("dot-id");
+    expect(addMissingProjectImage).toHaveBeenCalledWith(map, "dot-id");
+    expect(map.on).not.toHaveBeenCalledWith(
+      "styleimagemissing",
+      expect.anything(),
+    );
+
+    view.unmount();
+    expect(map.setMissingStyleImageResolver).toHaveBeenLastCalledWith(null);
   });
 });

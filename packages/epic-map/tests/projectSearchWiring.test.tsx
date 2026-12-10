@@ -26,6 +26,7 @@ class StubMap {
   painter = {};
   on = vi.fn();
   off = vi.fn();
+  setMissingStyleImageResolver = vi.fn();
   addControl = vi.fn();
   remove = vi.fn();
   fitBounds = vi.fn();

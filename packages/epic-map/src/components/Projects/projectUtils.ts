@@ -3,7 +3,6 @@ import type {
   ExpressionSpecification,
   GeoJSONSource,
   Map as MapLibreMap,
-  MapStyleImageMissingEvent,
   PointLike,
 } from "maplibre-gl";
 import type { Project, ProjectPoint, ProjectWork } from "@/api/useProjects";
@@ -311,16 +310,13 @@ export const keepProjectsOnTop = (map: MapLibreMap) => {
   }
 };
 
-/** Draws a dot the first time the map asks for it, including after a basemap switch. */
-export const addMissingProjectImage = (
-  map: MapLibreMap,
-  event: MapStyleImageMissingEvent,
-) => {
-  const image = parseProjectImageId(event.id);
-  if (!image || map.hasImage(event.id)) return;
+/** Draws a dot on first use. A resolver, since one added on styleimagemissing misses the tile that asked. */
+export const addMissingProjectImage = (map: MapLibreMap, id: string) => {
+  const image = parseProjectImageId(id);
+  if (!image || map.hasImage(id)) return;
   const pixelRatio = map.getPixelRatio();
   const data = drawProjectDot(image, pixelRatio);
-  if (data) map.addImage(event.id, data, { pixelRatio });
+  if (data) map.addImage(id, data, { pixelRatio });
 };
 
 /** The dot under a point, in the order projectSortKey draws them. */
