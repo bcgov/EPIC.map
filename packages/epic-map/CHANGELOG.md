@@ -75,8 +75,7 @@ nothing for a host to import.
 
   The token-verification and signed-in-user readouts the placeholder displayed are
   removed - they were scaffolding for an empty surface. `useCurrentUser` and
-  `useHostIdentity` are unchanged and still available to whatever renders that
-  information next.
+  `useHostIdentity` went unused and are removed too.
 
 - Persist enabled layers against map-api. Switching a layer on POSTs it to
   `/users/me/layers`, switching it off DELETEs it, and moving the opacity slider

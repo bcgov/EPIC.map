@@ -14,7 +14,7 @@ from werkzeug.exceptions import HTTPException, Unauthorized
 from map_api.auth import jwt
 from map_api.config import PRODUCTION_LIKE_ENVIRONMENTS, get_named_config
 from map_api.exceptions import PermissionDeniedError
-from map_api.models import db, ma, migrate
+from map_api.models import db, migrate
 from map_api.services.audit_service import AuditService
 from map_api.utils import token as token_utils
 from map_api.utils.cache import cache
@@ -89,9 +89,6 @@ def create_app(run_mode=os.getenv('FLASK_ENV', 'development')):
 
     # # Database migrate initialize
     migrate.init_app(app, db)
-
-    # Marshmallow initialize
-    ma.init_app(app)
 
     @app.before_request
     def set_origin():

@@ -322,7 +322,10 @@ export default function MetaDataControl() {
 
   const selectedLayerId = selected?.row.layer.id ?? null;
   const selectedObjectName = selected?.row.layer.objectName ?? null;
-  const selectedFeature = selected?.feature ?? null;
+  // Primitives, not the feature: rows are rebuilt every render, which would redraw the highlight.
+  const selectedKey = selected?.feature.key ?? null;
+  const selectedFeatureId = selected?.feature.id ?? null;
+  const selectedGeometry = selected?.feature.geometry ?? null;
   const localHighlight = shownLocal.find(
     (entry) => entry.layerId === selectedLayerId,
   );
@@ -330,7 +333,7 @@ export default function MetaDataControl() {
   const localKeyProperty = localHighlight?.spec.keyProperty ?? null;
 
   useEffect(() => {
-    if (!map || !selectedFeature) return undefined;
+    if (!map || selectedKey === null) return undefined;
 
     // A hosted feature is drawn from its own tiles, which hold all of it; the
     // copy a query hands back is clipped to the tile the click was in.
@@ -339,22 +342,24 @@ export default function MetaDataControl() {
         layerId: selectedLayerId,
         sourceLayer: localSourceLayer,
         keyProperty: localKeyProperty,
-        keys: [selectedFeature.key],
+        keys: [selectedKey],
       });
       return () => hideHighlight(map);
     }
 
     showHighlight(map, {
       objectName: selectedObjectName,
-      featureId: selectedFeature.id,
-      geometry: selectedFeature.geometry,
+      featureId: selectedFeatureId,
+      geometry: selectedGeometry,
     });
     return () => hideHighlight(map);
   }, [
     map,
     selectedLayerId,
     selectedObjectName,
-    selectedFeature,
+    selectedKey,
+    selectedFeatureId,
+    selectedGeometry,
     localSourceLayer,
     localKeyProperty,
   ]);

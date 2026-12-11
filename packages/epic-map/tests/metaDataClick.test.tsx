@@ -9,7 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, useRef } from "react";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { MeasureProvider, useMeasure } from "@/components/MapTools/MeasureContext";
 import {
   SelectAreaProvider,
@@ -21,9 +21,18 @@ const under: {
   dot: number | null;
   footprint: number | null;
   map: unknown;
-} = { dot: null, footprint: null, map: undefined };
+  visibleIds: Set<string>;
+  byLayer: Record<string, unknown>;
+} = { dot: null, footprint: null, map: undefined, visibleIds: new Set(), byLayer: {} };
 
 const popup = vi.fn();
+const showHighlight = vi.fn();
+
+vi.mock("@/components/Layers/layerUtils", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  showHighlight: (...args: unknown[]) => showHighlight(...args),
+  hideHighlight: () => {},
+}));
 
 vi.mock("@/components/Projects/projectUtils", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -46,7 +55,7 @@ vi.mock("@/components/MetaData/MetaDataPopup", () => ({
 vi.mock("@/components/Layers/LayersContext", () => ({
   useLayers: () => ({
     map: under.map,
-    visibleIds: new Set<string>(),
+    visibleIds: under.visibleIds,
     appliedLayers: [{ id: 'applied-1', objectName: 'WHSE_TEST.A_LAYER' }],
     favourites: [],
     opacities: {},
@@ -61,7 +70,14 @@ vi.mock("@/components/Layers/UserLayers/ImportedLayersContext", () => ({
   }),
 }));
 
-vi.mock("@/api/useMetaData", () => ({ useMetaData: () => ({ data: undefined }) }));
+vi.mock("@/api/useMetaData", () => ({
+  useMetaData: () => ({
+    byLayer: under.byLayer,
+    isError: false,
+    retrying: new Set<string>(),
+    retry: () => {},
+  }),
+}));
 vi.mock("@/api/useLocalLayerFeatures", () => ({
   useLocalLayerFeatures: () => ({ data: undefined }),
   localFeatureRef: () => "ref",
@@ -100,9 +116,12 @@ const clickAt = (map: ReturnType<typeof fakeMap>) => {
 
 beforeEach(() => {
   popup.mockClear();
+  showHighlight.mockClear();
   under.dot = null;
   under.footprint = null;
   under.map = undefined;
+  under.visibleIds = new Set();
+  under.byLayer = {};
 });
 afterEach(cleanup);
 
@@ -232,5 +251,37 @@ describe("while Measure is on", () => {
     clickAt(map);
 
     expect(map.unproject).toHaveBeenCalled();
+  });
+});
+
+describe("the identify highlight", () => {
+  it("is drawn once for a selection, not again on every render", () => {
+    const map = fakeMap();
+    under.map = map;
+    under.visibleIds = new Set(["applied-1"]);
+    under.byLayer = {
+      "WHSE_TEST.A_LAYER": {
+        objectName: "WHSE_TEST.A_LAYER",
+        status: "found",
+        error: null,
+        feature: {
+          id: "WHSE_TEST.A_LAYER.1",
+          name: "One",
+          properties: [],
+          geometry: { type: "Point", coordinates: [-123, 50] },
+          bounds: null,
+        },
+      },
+    };
+
+    const view = render(<MetaDataControl />);
+    act(() => clickAt(map));
+    view.rerender(<MetaDataControl />);
+
+    expect(showHighlight).toHaveBeenCalledOnce();
+    expect(showHighlight).toHaveBeenCalledWith(
+      map,
+      expect.objectContaining({ featureId: "WHSE_TEST.A_LAYER.1" }),
+    );
   });
 });

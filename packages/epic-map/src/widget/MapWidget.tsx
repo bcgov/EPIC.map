@@ -10,7 +10,6 @@ import { createApiClient } from "@/utils/apiClient";
 import { containWheel } from "@/utils/scroll";
 import { createPublicClient } from "@/utils/publicClient";
 import { createTileRequestAuthorizer } from "@/utils/tileAuth";
-import { decodeHostIdentity, type HostIdentity } from "@/utils/identity";
 import { FiltersProvider } from "@/components/Filters/FiltersContext";
 import MapSearchBar from "@/components/MapSearchBar";
 import MapSurface from "@/components/MapSurface";
@@ -57,23 +56,8 @@ export const MapWidget = ({
     [],
   );
 
-  // Reads the same token the API calls use, and returns only the display claims
-  // out of it. Defined here because this is the one place that legitimately holds
-  // getAccessToken — nothing downstream gets to see the token.
-  const readHostIdentity =
-    useCallback(async (): Promise<HostIdentity | null> => {
-      try {
-        return decodeHostIdentity(await callbacks.current.getAccessToken());
-      } catch {
-        // The host has no token to give. Nothing to display; not an error worth
-        // interrupting the host over.
-        return null;
-      }
-    }, []);
-
-  // Built here, and for the same reason as readHostIdentity above: this is one
-  // of the two places that may hold getAccessToken. What it decides - which
-  // URLs may carry the token - is a security control, so it lives in
+  // Built here because this is where getAccessToken is held. What it decides -
+  // which URLs may carry the token - is a security control, so it lives in
   // utils/tileAuth with tests on it rather than inline here.
   //
   // useMemo rather than useState: MapLibre reads transformRequest once, when
@@ -121,7 +105,6 @@ export const MapWidget = ({
       clientId,
       api,
       publicApi,
-      readHostIdentity,
       authorizeTileRequest,
       config: {
         projectId,
@@ -136,7 +119,6 @@ export const MapWidget = ({
       clientId,
       api,
       publicApi,
-      readHostIdentity,
       authorizeTileRequest,
       projectId,
       initialExtent,

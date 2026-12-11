@@ -74,7 +74,6 @@ interface LayersContextValue {
   favouritePendingIds: ReadonlySet<string>;
   /** The folders the user has filed favourites into, newest first. */
   folders: readonly FavouriteFolder[];
-  foldersPending: boolean;
   foldersError: unknown;
   retryFolders: () => void;
   /** The folder's pending id now, its real id (or null) once saved. */
@@ -154,7 +153,6 @@ export function LayersProvider({
 
   const {
     folders,
-    isPending: foldersPending,
     error: foldersError,
     retry: retryFoldersQuery,
     createFolder,
@@ -464,7 +462,6 @@ export function LayersProvider({
       retryFavourites,
       favouritePendingIds,
       folders,
-      foldersPending,
       foldersError,
       retryFolders,
       createFolder,
@@ -506,7 +503,6 @@ export function LayersProvider({
       retryFavourites,
       favouritePendingIds,
       folders,
-      foldersPending,
       foldersError,
       retryFolders,
       createFolder,

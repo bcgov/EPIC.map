@@ -16,7 +16,6 @@
 
 import base64
 import os
-import re
 import urllib
 
 
@@ -40,23 +39,6 @@ def allowedorigins():
     that have no application context.
     """
     return parse_csv(os.getenv('CORS_ORIGIN'))
-
-
-class Singleton(type):
-    """Singleton meta."""
-
-    _instances = {}
-
-    def __call__(cls, *args, **kwargs):
-        """Call for meta."""
-        if cls not in cls._instances:
-            cls._instances[cls] = super(Singleton, cls).__call__(*args, **kwargs)
-        return cls._instances[cls]
-
-
-def digitify(payload: str) -> int:
-    """Return the digits from the string."""
-    return int(re.sub(r'\D', '', payload))
 
 
 def escape_wam_friendly_url(param):

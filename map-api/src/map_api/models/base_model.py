@@ -19,8 +19,6 @@ from sqlalchemy.ext.declarative import declared_attr
 
 from .db import db
 
-TENANT_ID = 'tenant_id'
-
 
 class BaseModel(db.Model):
     """This class manages all of the base model functions."""
@@ -45,21 +43,6 @@ class BaseModel(db.Model):
         """Return model by id."""
         return cls.query.get(identifier)
 
-    @staticmethod
-    def commit():
-        """Commit the session."""
-        db.session.commit()
-
-    def flush(self):
-        """Save and flush."""
-        db.session.add(self)
-        db.session.flush()
-        return self
-
-    def add_to_session(self):
-        """Save and flush."""
-        return self.flush()
-
     def save(self):
         """Save and commit."""
         db.session.add(self)
@@ -71,8 +54,3 @@ class BaseModel(db.Model):
         db.session.delete(self)
         db.session.flush()
         db.session.commit()
-
-    @staticmethod
-    def rollback():
-        """RollBack."""
-        db.session.rollback()
