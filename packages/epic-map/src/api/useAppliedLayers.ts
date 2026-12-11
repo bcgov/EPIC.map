@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CatalogueLayer } from "@/api/useCatalogueSearch";
+import { useCallback, useEffect, useRef } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { isPendingId, nextPendingId } from "@/api/pendingIds";
+import {
+  keepCachedDetails,
+  type CatalogueLayer,
+} from "@/api/useCatalogueSearch";
+import { useOptimisticList } from "@/api/useOptimisticList";
+import { usePendingSet } from "@/api/usePendingSet";
 import {
   CATALOGUE_DATASET_URL,
   OPACITY_SAVE_DEBOUNCE_MS,
@@ -49,11 +55,6 @@ interface OpacityVariables {
   previous: number;
 }
 
-/** Stands in for the row id between the switch moving and the POST returning. */
-const PENDING_APPLIED_ID = -1;
-
-const NO_LAYERS: readonly AppliedLayer[] = [];
-
 export const toAppliedLayer = (row: AppliedLayerResponse): AppliedLayer => ({
   id: `cat-${row.package_id}`,
   packageId: row.package_id,
@@ -75,43 +76,7 @@ export const toAppliedLayer = (row: AppliedLayerResponse): AppliedLayer => ({
  */
 export const useAppliedLayers = () => {
   const { api } = useMapWidget();
-  const queryClient = useQueryClient();
-
-  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-
-  const markPending = useCallback((layerId: string, pending: boolean) => {
-    setPendingIds((current) => {
-      const next = new Set(current);
-      if (pending) next.add(layerId);
-      else next.delete(layerId);
-      return next;
-    });
-  }, []);
-
-  const readCache = useCallback(
-    () => queryClient.getQueryData<AppliedLayer[]>(APPLIED_LAYERS_KEY) ?? [],
-    [queryClient],
-  );
-
-  const writeCache = useCallback(
-    (next: AppliedLayer[]) => {
-      queryClient.setQueryData(APPLIED_LAYERS_KEY, next);
-    },
-    [queryClient],
-  );
-
-  const patchCache = useCallback(
-    (layerId: string, changes: Partial<AppliedLayer>) => {
-      writeCache(
-        readCache().map((entry) =>
-          entry.id === layerId ? { ...entry, ...changes } : entry,
-        ),
-      );
-    },
-    [readCache, writeCache],
-  );
+  const { pendingIds, markPending } = usePendingSet();
 
   // One timer per layer, so dragging two sliders in turn saves both.
   const opacityTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -121,44 +86,47 @@ export const useAppliedLayers = () => {
   // The opacity before a run of slider changes, which a failed save restores.
   const opacityBefore = useRef(new Map<string, number>());
 
-  const { data, isPending, error, refetch } = useQuery({
-    queryKey: APPLIED_LAYERS_KEY,
-    queryFn: async ({ signal }) => {
+  const {
+    items: layers,
+    isPending,
+    error,
+    retry,
+    read,
+    update,
+    begin,
+    rollback,
+    invalidateAfterLast,
+  } = useOptimisticList<AppliedLayer>(
+    APPLIED_LAYERS_KEY,
+    async (signal, cached) => {
       const response = await api.get<AppliedLayerResponse[]>(
         APPLIED_LAYERS_PATH,
         { signal },
       );
-      // A row applied before details were stored has none, so keep what the
-      // catalogue gave.
-      const known = new Map(readCache().map((entry) => [entry.id, entry]));
-      return response.data.map((row) => {
-        const layer = toAppliedLayer(row);
-        const seen = known.get(layer.id);
-        if (!seen) return layer;
-        return {
-          ...layer,
-          lastUpdated: layer.lastUpdated || seen.lastUpdated,
-          description: layer.description ?? seen.description,
-          // A queued or in-flight save means the server has not stored this
-          // layer's opacity yet, so its answer is stale and the slider is right.
-          opacity:
-            opacityTimers.current.has(layer.id) ||
-              savingOpacity.current.has(layer.id)
-              ? seen.opacity
-              : layer.opacity,
-        };
-      });
+      return keepCachedDetails(
+        response.data.map(toAppliedLayer),
+        cached(),
+        // A queued or in-flight save means the server has not stored this
+        // layer's opacity yet, so its answer is stale and the slider is right.
+        (layer, seen) =>
+          opacityTimers.current.has(layer.id) ||
+          savingOpacity.current.has(layer.id)
+            ? { opacity: seen.opacity }
+            : {},
+      );
     },
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  });
+  );
 
-  // An optimistic write cancels an in-flight GET, which on a first toggle can be
-  // the initial load - this is what goes back for the rest of the user's layers.
-  const settle = useCallback(() => {
-    if (queryClient.isMutating({ mutationKey: TOGGLE_MUTATION_KEY }) > 1) return;
-    queryClient.invalidateQueries({ queryKey: APPLIED_LAYERS_KEY });
-  }, [queryClient]);
+  const patchCache = useCallback(
+    (layerId: string, changes: Partial<AppliedLayer>) => {
+      update((list) =>
+        list.map((entry) =>
+          entry.id === layerId ? { ...entry, ...changes } : entry,
+        ),
+      );
+    },
+    [update],
+  );
 
   const { mutate: applyMutate } = useMutation({
     mutationKey: TOGGLE_MUTATION_KEY,
@@ -176,26 +144,21 @@ export const useAppliedLayers = () => {
       );
       return response.data;
     },
-    onMutate: async ({ layer, opacity }) => {
+    onMutate: ({ layer, opacity }) => {
       markPending(layer.id, true);
-      await queryClient.cancelQueries({ queryKey: APPLIED_LAYERS_KEY });
-      const previous = readCache();
-      writeCache([
-        ...previous,
-        { ...layer, appliedId: PENDING_APPLIED_ID, opacity },
+      return begin((list) => [
+        ...list,
+        { ...layer, appliedId: nextPendingId(), opacity },
       ]);
-      return { previous };
     },
     onSuccess: (row, { layer }) => {
       // Only the id: the optimistic entry already holds the description and date.
       patchCache(layer.id, { appliedId: row.id });
     },
-    onError: (_error, _variables, context) => {
-      if (context) writeCache(context.previous);
-    },
+    onError: (_error, _variables, snapshot) => rollback(snapshot),
     onSettled: (_row, _error, { layer }) => {
       markPending(layer.id, false);
-      settle();
+      invalidateAfterLast(TOGGLE_MUTATION_KEY);
     },
   });
 
@@ -204,19 +167,14 @@ export const useAppliedLayers = () => {
     mutationFn: async (layer: AppliedLayer) => {
       await api.delete(`${APPLIED_LAYERS_PATH}/${layer.appliedId}`);
     },
-    onMutate: async (layer) => {
+    onMutate: (layer) => {
       markPending(layer.id, true);
-      await queryClient.cancelQueries({ queryKey: APPLIED_LAYERS_KEY });
-      const previous = readCache();
-      writeCache(previous.filter((entry) => entry.id !== layer.id));
-      return { previous };
+      return begin((list) => list.filter((entry) => entry.id !== layer.id));
     },
-    onError: (_error, _layer, context) => {
-      if (context) writeCache(context.previous);
-    },
+    onError: (_error, _layer, snapshot) => rollback(snapshot),
     onSettled: (_data, _error, layer) => {
       markPending(layer.id, false);
-      settle();
+      invalidateAfterLast(TOGGLE_MUTATION_KEY);
     },
   });
 
@@ -251,7 +209,7 @@ export const useAppliedLayers = () => {
 
   const saveOpacity = useCallback(
     (layerId: string, percent: number) => {
-      const applied = readCache().find((entry) => entry.id === layerId);
+      const applied = read().find((entry) => entry.id === layerId);
 
       if (!applied) return;
 
@@ -266,12 +224,12 @@ export const useAppliedLayers = () => {
         setTimeout(() => {
           opacityTimers.current.delete(layerId);
 
-          const row = readCache().find((entry) => entry.id === layerId);
+          const row = read().find((entry) => entry.id === layerId);
           if (!row) {
             opacityBefore.current.delete(layerId);
             return;
           }
-          if (row.appliedId === PENDING_APPLIED_ID) {
+          if (isPendingId(row.appliedId)) {
             saveOpacityRef.current?.(layerId, percent);
             return;
           }
@@ -287,7 +245,7 @@ export const useAppliedLayers = () => {
         }, OPACITY_SAVE_DEBOUNCE_MS),
       );
     },
-    [readCache, patchCache, cancelOpacitySave, opacityMutate],
+    [read, patchCache, cancelOpacitySave, opacityMutate],
   );
 
   saveOpacityRef.current = saveOpacity;
@@ -303,24 +261,22 @@ export const useAppliedLayers = () => {
 
   const removeLayer = useCallback(
     (layerId: string) => {
-      const applied = readCache().find((entry) => entry.id === layerId);
-      if (!applied || applied.appliedId === PENDING_APPLIED_ID) return;
+      const applied = read().find((entry) => entry.id === layerId);
+      if (!applied || isPendingId(applied.appliedId)) return;
 
       cancelOpacitySave(layerId);
       opacityBefore.current.delete(layerId);
       removeMutate(applied);
     },
-    [readCache, removeMutate, cancelOpacitySave],
+    [read, removeMutate, cancelOpacitySave],
   );
-
-  const layers = useMemo(() => data ?? NO_LAYERS, [data]);
 
   return {
     layers,
     isPending,
     error,
     pendingIds,
-    retry: refetch,
+    retry,
     applyLayer,
     removeLayer,
     saveOpacity,

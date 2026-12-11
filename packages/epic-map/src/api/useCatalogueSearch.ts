@@ -23,6 +23,29 @@ export interface CatalogueLayer {
   metadataUrl: string | null;
 }
 
+/**
+ * Fresh rows, keeping the cached date and description for a row stored without.
+ *
+ * `keep` carries over anything else the cache knows better than the server.
+ */
+export const keepCachedDetails = <T extends CatalogueLayer>(
+  fresh: T[],
+  cached: readonly T[],
+  keep: (layer: T, seen: T) => Partial<T> = () => ({}),
+): T[] => {
+  const known = new Map(cached.map((entry) => [entry.id, entry]));
+  return fresh.map((layer) => {
+    const seen = known.get(layer.id);
+    if (!seen) return layer;
+    return {
+      ...layer,
+      lastUpdated: layer.lastUpdated || seen.lastUpdated,
+      description: layer.description ?? seen.description,
+      ...keep(layer, seen),
+    };
+  });
+};
+
 /** The slice of CKAN's package_search response this package relies on. */
 interface CkanResource {
   format?: string;

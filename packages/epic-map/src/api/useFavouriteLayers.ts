@@ -1,6 +1,11 @@
-import { useCallback, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CatalogueLayer } from "@/api/useCatalogueSearch";
+import { useCallback } from "react";
+import { useMutation } from "@tanstack/react-query";
+import {
+  keepCachedDetails,
+  type CatalogueLayer,
+} from "@/api/useCatalogueSearch";
+import { useOptimisticList } from "@/api/useOptimisticList";
+import { usePendingSet } from "@/api/usePendingSet";
 import { CATALOGUE_DATASET_URL } from "@/utils/config";
 import { hostedLayer, localLayerId } from "@/utils/localLayers";
 import { isPendingId, nextPendingId } from "@/api/pendingIds";
@@ -45,8 +50,6 @@ export interface FavouriteLayer extends CatalogueLayer {
 /** A layer with something to draw. The API rejects one without. */
 type MappableLayer = CatalogueLayer & { objectName: string };
 
-const NO_FAVOURITES: readonly FavouriteLayer[] = [];
-
 /**
  * A layer we host stores no catalogue package, so it is addressed by the object
  * name - the one thing that identifies it on both sides - and what the panel
@@ -84,63 +87,29 @@ export const toFavouriteLayer = (
  */
 export const useFavouriteLayers = () => {
   const { api } = useMapWidget();
-  const queryClient = useQueryClient();
+  const { pendingIds, markPending } = usePendingSet();
 
-  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-
-  const markPending = useCallback((layerId: string, pending: boolean) => {
-    setPendingIds((current) => {
-      const next = new Set(current);
-      if (pending) next.add(layerId);
-      else next.delete(layerId);
-      return next;
-    });
-  }, []);
-
-  const readCache = useCallback(
-    () => queryClient.getQueryData<FavouriteLayer[]>(FAVOURITES_KEY) ?? [],
-    [queryClient],
-  );
-
-  const writeCache = useCallback(
-    (next: FavouriteLayer[]) => {
-      queryClient.setQueryData(FAVOURITES_KEY, next);
-    },
-    [queryClient],
-  );
-
-  const { data, isPending, error, refetch } = useQuery({
-    queryKey: FAVOURITES_KEY,
-    queryFn: async ({ signal }) => {
+  const {
+    items: favourites,
+    isPending,
+    error,
+    retry,
+    read,
+    update,
+    begin,
+    rollback,
+    invalidate,
+    invalidateAfterLast,
+  } = useOptimisticList<FavouriteLayer>(
+    FAVOURITES_KEY,
+    async (signal, cached) => {
       const response = await api.get<FavouriteLayerResponse[]>(
         FAVOURITES_PATH,
         { signal },
       );
-      // A row starred before details were stored has none, so keep what the
-      // catalogue gave.
-      const known = new Map(readCache().map((entry) => [entry.id, entry]));
-      return response.data.map((row) => {
-        const layer = toFavouriteLayer(row);
-        const seen = known.get(layer.id);
-        if (!seen) return layer;
-        return {
-          ...layer,
-          lastUpdated: layer.lastUpdated || seen.lastUpdated,
-          description: layer.description ?? seen.description,
-        };
-      });
+      return keepCachedDetails(response.data.map(toFavouriteLayer), cached());
     },
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  });
-
-  // An optimistic write cancels an in-flight GET, which may be the initial load.
-  const settle = useCallback(() => {
-    if (queryClient.isMutating({ mutationKey: TOGGLE_MUTATION_KEY }) > 1) return;
-    queryClient.invalidateQueries({ queryKey: FAVOURITES_KEY });
-  }, [queryClient]);
+  );
 
   const { mutate: addMutate } = useMutation({
     mutationKey: TOGGLE_MUTATION_KEY,
@@ -154,32 +123,27 @@ export const useFavouriteLayers = () => {
       });
       return response.data;
     },
-    onMutate: async (layer) => {
+    onMutate: (layer) => {
       markPending(layer.id, true);
-      await queryClient.cancelQueries({ queryKey: FAVOURITES_KEY });
-      const previous = readCache();
       // Prepended, matching where map-api puts it.
-      writeCache([
+      return begin((list) => [
         // Starred by hand, so never a restricted one.
         { ...layer, favouriteId: nextPendingId(), folderId: null, restricted: false },
-        ...previous.filter((entry) => entry.id !== layer.id),
+        ...list.filter((entry) => entry.id !== layer.id),
       ]);
-      return { previous };
     },
     onSuccess: (row, layer) => {
       // Only the id: the optimistic entry already holds the description and date.
-      writeCache(
-        readCache().map((entry) =>
+      update((list) =>
+        list.map((entry) =>
           entry.id === layer.id ? { ...entry, favouriteId: row.id } : entry,
         ),
       );
     },
-    onError: (_error, _layer, context) => {
-      if (context) writeCache(context.previous);
-    },
+    onError: (_error, _layer, snapshot) => rollback(snapshot),
     onSettled: (_row, _error, layer) => {
       markPending(layer.id, false);
-      settle();
+      invalidateAfterLast(TOGGLE_MUTATION_KEY);
     },
   });
 
@@ -188,19 +152,14 @@ export const useFavouriteLayers = () => {
     mutationFn: async (favourite: FavouriteLayer) => {
       await api.delete(`${FAVOURITES_PATH}/${favourite.favouriteId}`);
     },
-    onMutate: async (favourite) => {
+    onMutate: (favourite) => {
       markPending(favourite.id, true);
-      await queryClient.cancelQueries({ queryKey: FAVOURITES_KEY });
-      const previous = readCache();
-      writeCache(previous.filter((entry) => entry.id !== favourite.id));
-      return { previous };
+      return begin((list) => list.filter((entry) => entry.id !== favourite.id));
     },
-    onError: (_error, _favourite, context) => {
-      if (context) writeCache(context.previous);
-    },
+    onError: (_error, _favourite, snapshot) => rollback(snapshot),
     onSettled: (_data, _error, favourite) => {
       markPending(favourite.id, false);
-      settle();
+      invalidateAfterLast(TOGGLE_MUTATION_KEY);
     },
   });
 
@@ -218,25 +177,19 @@ export const useFavouriteLayers = () => {
       );
       return response.data;
     },
-    onMutate: async ({ favourite, folderId }) => {
-      await queryClient.cancelQueries({ queryKey: FAVOURITES_KEY });
-      const previous = readCache();
-      // Moved to the front, so it lands at the top of its new container, where
-      // map-api puts it, rather than jumping there when the refetch lands.
-      const current =
-        previous.find((entry) => entry.id === favourite.id) ?? favourite;
-      writeCache([
-        { ...current, folderId },
-        ...previous.filter((entry) => entry.id !== favourite.id),
-      ]);
-      return { previous };
-    },
-    onError: (_error, _variables, context) => {
-      if (context) writeCache(context.previous);
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: FAVOURITES_KEY });
-    },
+    // Moved to the front, so it lands at the top of its new container, where
+    // map-api puts it, rather than jumping there when the refetch lands.
+    onMutate: ({ favourite, folderId }) =>
+      begin((list) => {
+        const current =
+          list.find((entry) => entry.id === favourite.id) ?? favourite;
+        return [
+          { ...current, folderId },
+          ...list.filter((entry) => entry.id !== favourite.id),
+        ];
+      }),
+    onError: (_error, _variables, snapshot) => rollback(snapshot),
+    onSettled: invalidate,
   });
 
   const addFavourite = useCallback(
@@ -251,20 +204,20 @@ export const useFavouriteLayers = () => {
 
   const removeFavourite = useCallback(
     (layerId: string) => {
-      const favourite = readCache().find((entry) => entry.id === layerId);
+      const favourite = read().find((entry) => entry.id === layerId);
       // A star still waiting on its POST has no row id to delete yet.
       if (!favourite || isPendingId(favourite.favouriteId)) return;
       // map-api refuses it, and the row would come straight back on the refetch.
       if (favourite.restricted) return;
       removeMutate(favourite);
     },
-    [readCache, removeMutate],
+    [read, removeMutate],
   );
 
   /** True when the move was sent, so only a real one is announced. */
   const moveFavourite = useCallback(
     (layerId: string, folderId: number | null): boolean => {
-      const favourite = readCache().find((entry) => entry.id === layerId);
+      const favourite = read().find((entry) => entry.id === layerId);
       // A star still waiting on its POST has no row id to file yet.
       if (!favourite || isPendingId(favourite.favouriteId)) return false;
       // Nor a folder to file it into until that folder's POST lands.
@@ -274,17 +227,15 @@ export const useFavouriteLayers = () => {
       moveMutate({ favourite, folderId });
       return true;
     },
-    [readCache, moveMutate],
+    [read, moveMutate],
   );
-
-  const favourites = useMemo(() => data ?? NO_FAVOURITES, [data]);
 
   return {
     favourites,
     isPending,
     error,
     pendingIds,
-    retry: refetch,
+    retry,
     addFavourite,
     removeFavourite,
     moveFavourite,
