@@ -23,7 +23,7 @@ import {
 import WhatsHereResults from "@/components/MapTools/WhatsHereResults";
 import { searchedLayers, toGroups, whatsHereRequest } from "@/components/MapTools/whatsHere";
 
-export const SELECT_AREA_HINT = "Click projects or components on the map to add them.";
+export const SELECT_AREA_HINT = "Click projects, components or your uploaded features to add them.";
 
 const NO_LAYERS_MESSAGE = "Switch on a layer in the Layers panel to see what is here.";
 const FAILED_MESSAGE = "The layers could not be searched. Please try again.";
@@ -123,7 +123,7 @@ const useRunWhatsHere = () => {
       failQuery(queryId, NO_LAYERS_MESSAGE);
       return;
     }
-    search(whatsHereRequest(selected.map(({ featureId }) => featureId), layers))
+    search(whatsHereRequest(selected, layers))
       .then((results) => finishQuery(queryId, toGroups(results, layers)))
       .catch(() => failQuery(queryId, FAILED_MESSAGE));
   };

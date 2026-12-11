@@ -37,7 +37,6 @@ from map_api.exceptions import BadRequestError, PayloadTooLargeError, ResourceEx
 from map_api.models import db
 from map_api.models.user_layer import UserLayer
 from map_api.models.user_layer_feature import UserLayerFeature
-from map_api.services.local_layer_service import EAO_OBJECT_NAME, LOCAL_LAYERS
 from map_api.utils.constant import (
     BC_EXTENT, MAX_USER_LAYER_FEATURE_BYTES, MAX_USER_LAYER_FEATURES, MAX_USER_LAYER_GEOJSON_BYTES,
     MAX_USER_LAYER_PROPERTIES_BYTES, USER_LAYER_INSERT_BATCH_BYTES, USER_LAYER_INSERT_BATCH_ROWS,
@@ -347,23 +346,20 @@ class UserLayerService:
         db.session.refresh(layer)
 
     @staticmethod
-    def intersecting(layer_id, selection: list, limit: int) -> tuple:
-        """Return (feature ids, matched) touching the selected EAO features."""
-        # Interpolated from the registry; the rest is bound.
-        eao_table = LOCAL_LAYERS[EAO_OBJECT_NAME].table
+    def intersecting(layer_id, selection, limit: int) -> tuple:
+        """Return (feature ids, matched) touching the selected features, the selected ones aside."""
         rows = db.session.execute(
             text(f"""
+                WITH picked AS ({selection.geometries(USER_LAYER_STORAGE_SRID)})
                 SELECT f.id, count(*) OVER () AS matched
                 FROM user_layer_features f
-                WHERE f.layer_id = :layer_id AND EXISTS (
-                    SELECT 1 FROM {eao_table} e
-                    WHERE e.feature_id = ANY(:selection)
-                      AND ST_Intersects(f.geom, ST_Transform(e.geom, {USER_LAYER_STORAGE_SRID}))
-                )
+                WHERE f.layer_id = :layer_id
+                  AND f.id <> ALL(:imported_selection)
+                  AND EXISTS (SELECT 1 FROM picked p WHERE ST_Intersects(f.geom, p.geom))
                 ORDER BY f.id
                 LIMIT :limit
             """),
-            {'layer_id': layer_id, 'selection': selection, 'limit': limit},
+            {**selection.params, 'layer_id': layer_id, 'limit': limit},
         ).mappings().all()
         return [str(row['id']) for row in rows], rows[0]['matched'] if rows else 0
 

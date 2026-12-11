@@ -22,6 +22,7 @@ from marshmallow import ValidationError
 from map_api.auth import auth
 from map_api.exceptions import BadRequestError
 from map_api.schemas.whats_here import WhatsHereResultSchema, WhatsHereSchema
+from map_api.services.selection import Selection
 from map_api.services.user_service import UserService
 from map_api.services.whats_here_service import WhatsHereService
 from map_api.utils.util import cors_preflight
@@ -63,11 +64,10 @@ class WhatsHere(Resource):
 
         user = UserService.current_user()
         results = WhatsHereService.query(
-            payload['selection'],
+            Selection(payload['selection'], payload['imported_selection'], user.id),
             payload['catalogue'],
             payload['hosted'],
             payload['imported'],
-            user.id,
         )
 
         return WhatsHereResultSchema().dump({'results': results}), HTTPStatus.OK

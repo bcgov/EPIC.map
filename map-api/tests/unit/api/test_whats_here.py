@@ -23,6 +23,7 @@ from sqlalchemy import text
 from map_api.models.db import db
 from map_api.services.bcgw_service import BcgwService
 from map_api.services.local_layer_service import LocalLayerService
+from map_api.services.selection import Selection
 from map_api.services.whats_here_service import NOT_FOUND_MESSAGE, SEARCH_FAILED_MESSAGE, TOO_DETAILED_MESSAGE
 from tests.utilities.factory_utils import factory_auth_header, factory_user, factory_user_layer
 
@@ -109,6 +110,21 @@ def test_requires_a_token(app, client, session):
 def test_a_query_with_no_selection_is_rejected(app, client, jwt, session):
     """Nothing selected is nothing to search with."""
     response = client.post(ENDPOINT, json={'selection': []}, headers=factory_auth_header(jwt))
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_imported_selection_ids_must_be_numbers(app, client, jwt, session):
+    """As the map draws them."""
+    response = ask(client, jwt, selection=[], imported_selection=['1'])
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_a_selection_over_the_limit_counts_both_kinds(app, client, jwt, session):
+    """EAO and imported features share the cap."""
+    with patch('map_api.schemas.whats_here.WHATS_HERE_MAX_SELECTION', 2):
+        response = ask(client, jwt, selection=['{F1}', '{F2}'], imported_selection=[1])
 
     assert response.status_code == HTTPStatus.BAD_REQUEST
 
@@ -254,7 +270,7 @@ def test_a_detailed_outline_is_simplified_until_it_fits(app, client, jwt, sessio
     """Too long as stored, so a coarser tolerance is what reaches the warehouse."""
     insert_eao('{F1}', circle())
     limit = 1000
-    assert len(LocalLayerService.selection_outline(['{F1}'], 0)) > limit
+    assert len(LocalLayerService.selection_outline(Selection(['{F1}'], [], 0), 0)) > limit
 
     with patch(MAX_OUTLINE, limit), patch.object(BcgwService, 'intersecting', return_value=([], 0)) as intersecting:
         [result] = ask(client, jwt, catalogue=[CARIBOU]).json['results']
@@ -315,6 +331,82 @@ def test_one_postgis_layer_failing_leaves_the_others(app, client, jwt, session):
         (str(layer.id), 'found', None),
     ]
     assert [f['id'] for f in results[1]['features']] == [str(inside)]
+
+
+def test_an_imported_selection_searches_hosted_layers(app, client, jwt, session):
+    """The uploaded shape alone, no EAO feature."""
+    user = factory_user()
+    footprint = insert_imported(factory_user_layer(user.id).id, FOOTPRINT)
+    db.session.commit()
+    insert_pip('{P1}', 'Adams Lake Indian Band', INSIDE)
+    insert_pip('{P3}', 'Far Away Nation', FAR_AWAY)
+
+    response = ask(client, jwt, selection=[], imported_selection=[footprint], hosted=[PIP])
+
+    assert response.status_code == HTTPStatus.OK
+    [result] = response.json['results']
+    assert [f['id'] for f in result['features']] == ['{P1}']
+
+
+def test_an_imported_selection_joins_the_eao_one(app, client, jwt, session):
+    """Features under either are listed."""
+    insert_eao('{F1}', INSIDE)
+    user = factory_user()
+    far = insert_imported(factory_user_layer(user.id).id, FAR_AWAY)
+    db.session.commit()
+    insert_pip('{P1}', 'Adams Lake Indian Band', INSIDE)
+    insert_pip('{P3}', 'Far Away Nation', FAR_AWAY)
+
+    [result] = ask(client, jwt, imported_selection=[far], hosted=[PIP]).json['results']
+
+    assert [f['id'] for f in result['features']] == ['{P1}', '{P3}']
+    assert result['matched'] == 2
+
+
+def test_asks_the_warehouse_with_an_imported_selection_s_outline(app, client, jwt, session):
+    """In degrees, from its storage projection."""
+    user = factory_user()
+    footprint = insert_imported(factory_user_layer(user.id).id, FOOTPRINT)
+    db.session.commit()
+
+    with patch.object(BcgwService, 'intersecting', return_value=([], 0)) as intersecting:
+        ask(client, jwt, selection=[], imported_selection=[footprint], catalogue=[CARIBOU])
+
+    (_, outline), _ = intersecting.call_args
+    assert outline.startswith('POLYGON((-123.1 48.9')
+
+
+def test_an_imported_layer_does_not_list_the_selected_feature(app, client, jwt, session):
+    """Only what else is under it."""
+    user = factory_user()
+    layer = factory_user_layer(user.id)
+    footprint = insert_imported(layer.id, FOOTPRINT)
+    inside = insert_imported(layer.id, INSIDE)
+    insert_imported(layer.id, FAR_AWAY)
+    db.session.commit()
+
+    [result] = ask(
+        client, jwt, selection=[], imported_selection=[footprint], imported=[str(layer.id)]
+    ).json['results']
+
+    assert [f['id'] for f in result['features']] == [str(inside)]
+    assert result['matched'] == 1
+
+
+def test_another_user_s_imported_feature_selects_nothing(app, client, jwt, session):
+    """Its shape is not read, so nothing is under it."""
+    other = factory_user(auth_guid=str(uuid.uuid4()), username='someone_else')
+    theirs = insert_imported(factory_user_layer(other.id).id, FOOTPRINT)
+    db.session.commit()
+    insert_pip('{P1}', 'Adams Lake Indian Band', INSIDE)
+
+    with patch.object(BcgwService, 'intersecting') as intersecting:
+        results = ask(
+            client, jwt, selection=[], imported_selection=[theirs], hosted=[PIP], catalogue=[CARIBOU]
+        ).json['results']
+
+    intersecting.assert_not_called()
+    assert [(r['layer'], r['status']) for r in results] == [(CARIBOU, 'empty'), (PIP, 'empty')]
 
 
 def test_feature_bounds_come_from_the_warehouse(app, client, jwt, session):

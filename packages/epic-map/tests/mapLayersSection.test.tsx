@@ -66,8 +66,10 @@ const state: {
   components: ProjectComponent[];
   /** EAO features under a map click, topmost first. */
   underClick: string[];
+  /** An uploaded feature above them all. */
+  uploadedOnTop: boolean;
   onDot: boolean;
-} = { components: COMPONENTS, underClick: [], onDot: false };
+} = { components: COMPONENTS, underClick: [], uploadedOnTop: false, onDot: false };
 
 vi.mock("@/api/useProjects", () => ({
   useProjectComponents: () => ({
@@ -80,6 +82,15 @@ vi.mock("@/api/useProjects", () => ({
 // What a click hits is eaoVisibility's and projectUtils' own test.
 vi.mock("@/components/Layers/eaoVisibility", () => ({
   eaoFeatureIdsAt: () => state.underClick,
+}));
+
+vi.mock("@/components/MapTools/selectable", () => ({
+  selectableAt: () =>
+    state.uploadedOnTop
+      ? { kind: "imported", layerId: "wells", id: 1 }
+      : state.underClick.length
+        ? { kind: "eao", featureId: state.underClick[0], label: "" }
+        : null,
 }));
 
 const frameBesideCard = vi.fn<(map: unknown, bounds: MapExtent) => void>();
@@ -158,6 +169,7 @@ const showValueComponents = () => fireEvent.click(submissionToggles()[1]);
 beforeEach(() => {
   state.components = COMPONENTS;
   state.underClick = [];
+  state.uploadedOnTop = false;
   state.onDot = false;
   scrollIntoNearestView.mockClear();
   revealed.ids = [];
@@ -957,6 +969,17 @@ describe("adding to Select area", () => {
     renderSelecting(map);
 
     clickOnMap(map, ["{ANOTHER_PROJECT}", "{V2}"]);
+
+    expect(row("Pacific Water Shrew").getAttribute("aria-pressed")).toBe("false");
+    expect(scrollIntoNearestView).not.toHaveBeenCalled();
+  });
+
+  it("picks no row when an uploaded feature on top is the one added", () => {
+    const map = fakeMap();
+    renderSelecting(map);
+    state.uploadedOnTop = true;
+
+    clickOnMap(map, ["{V2}"]);
 
     expect(row("Pacific Water Shrew").getAttribute("aria-pressed")).toBe("false");
     expect(scrollIntoNearestView).not.toHaveBeenCalled();

@@ -5,7 +5,6 @@ import StraightenOutlinedIcon from "@mui/icons-material/StraightenOutlined";
 import { useTheme } from "@mui/material/styles";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { BORDER_DEFAULT } from "@/components/Filters/filterTokens";
-import { eaoFeatureAt } from "@/components/Layers/eaoVisibility";
 import {
   formatArea,
   formatDistance,
@@ -18,6 +17,8 @@ import MeasurePanel, { MEASURE_HINT } from "@/components/MapTools/MeasurePanel";
 import { useSelectArea, type MapTool } from "@/components/MapTools/SelectAreaContext";
 import ResultInfoPopup from "@/components/MapTools/ResultInfoPopup";
 import SelectAreaPanel, { SELECT_AREA_HINT } from "@/components/MapTools/SelectAreaPanel";
+import { selectableAt } from "@/components/MapTools/selectable";
+import { useImportedSelection } from "@/components/MapTools/useImportedSelection";
 import { useResultHighlight } from "@/components/MapTools/useResultHighlight";
 import { hasProjectAt } from "@/components/Projects/projectUtils";
 import { MAP_TOOLS_WIDTH, METADATA_TOLERANCE_PX } from "@/utils/config";
@@ -114,6 +115,7 @@ export default function MapToolsControl({
 
   const toolsRef = useRef<HTMLDivElement>(null);
   useResultHighlight(map, toolsRef);
+  const importedFeature = useImportedSelection(map);
 
   // A dot still opens its project card.
   useEffect(() => {
@@ -121,7 +123,12 @@ export default function MapToolsControl({
 
     const onClick = (event: MapMouseEvent) => {
       if (hasProjectAt(map, event.point)) return;
-      const feature = eaoFeatureAt(map, event.point, METADATA_TOLERANCE_PX);
+      const hit = selectableAt(map, event.point, METADATA_TOLERANCE_PX);
+      if (!hit) return;
+      const feature =
+        hit.kind === "eao"
+          ? { featureId: hit.featureId, label: hit.label }
+          : importedFeature(hit.layerId, hit.id);
       if (feature) add(feature);
     };
 
@@ -129,7 +136,7 @@ export default function MapToolsControl({
     return () => {
       map.off("click", onClick);
     };
-  }, [map, selecting, add]);
+  }, [map, selecting, add, importedFeature]);
 
   // A summary, not the list.
   const announcement = measuring

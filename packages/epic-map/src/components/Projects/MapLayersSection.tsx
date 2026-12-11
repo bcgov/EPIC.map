@@ -11,6 +11,7 @@ import {
 import { eaoFeatureIdsAt } from "@/components/Layers/eaoVisibility";
 import { useMeasure } from "@/components/MapTools/MeasureContext";
 import { useSelectArea } from "@/components/MapTools/SelectAreaContext";
+import { selectableAt } from "@/components/MapTools/selectable";
 import {
   type ComponentTypeGroup,
   findVariant,
@@ -97,12 +98,17 @@ const useMapPicks = (
     // Whether this hook set the cursor, so it never clears another's.
     let pointing = false;
 
-    const listedAt = (point: MapMouseEvent["point"]) => {
-      const ids = eaoFeatureIdsAt(map, point, METADATA_TOLERANCE_PX);
-      return (topmostOnly ? ids.slice(0, 1) : ids)
+    // An uploaded feature on top is the one added, so no row is picked.
+    const idsAt = (point: MapMouseEvent["point"]) => {
+      if (!topmostOnly)
+        return eaoFeatureIdsAt(map, point, METADATA_TOLERANCE_PX);
+      const hit = selectableAt(map, point, METADATA_TOLERANCE_PX);
+      return hit?.kind === "eao" ? [hit.featureId] : [];
+    };
+    const listedAt = (point: MapMouseEvent["point"]) =>
+      idsAt(point)
         .map((id) => placesRef.current.get(id))
         .find((place) => place !== undefined);
-    };
 
     const onClick = (event: MapMouseEvent) => {
       if (hasProjectAt(map, event.point)) return;

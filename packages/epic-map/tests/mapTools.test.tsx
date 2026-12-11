@@ -6,17 +6,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { FeatureCollection, Polygon } from "geojson";
+import { importedFeaturesKey } from "@/api/useImportedLayers";
 import type { WhatsHereLayerResult } from "@/api/useWhatsHere";
+import type { SelectableHit } from "@/components/MapTools/selectable";
 
 /** What a click lands on. */
 const hit: {
   dot: boolean;
-  feature: { featureId: string; label: string } | null;
+  feature: SelectableHit | null;
 } = { dot: false, feature: null };
 
-vi.mock("@/components/Layers/eaoVisibility", async (importOriginal) => ({
+vi.mock("@/components/MapTools/selectable", () => ({
+  selectableAt: () => hit.feature,
+}));
+
+// Drawing the uploaded selection needs WebGL.
+const drawn = vi.hoisted(() => ({
+  showImportedSelection: vi.fn(),
+  hideImportedSelection: vi.fn(),
+  showHighlight: vi.fn(),
+  hideHighlight: vi.fn(),
+}));
+
+vi.mock("@/components/Layers/layerUtils", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  eaoFeatureAt: () => hit.feature,
+  ...drawn,
 }));
 
 vi.mock("@/components/Projects/projectUtils", async (importOriginal) => ({
@@ -43,6 +59,16 @@ vi.mock("@/components/Layers/LayersContext", () => ({ useLayers: () => layers })
 const imported = {
   layers: [{ id: "wells", name: "My wells" }],
   shownIds: new Set(["wells"]),
+};
+
+const WELL_SITE: Polygon = {
+  type: "Polygon",
+  coordinates: [[[-123, 49], [-122.9, 49], [-122.9, 49.1], [-123, 49]]],
+};
+
+const WELLS_FEATURES: FeatureCollection = {
+  type: "FeatureCollection",
+  features: [{ type: "Feature", id: 7, geometry: WELL_SITE, properties: {} }],
 };
 
 vi.mock("@/components/Layers/UserLayers/ImportedLayersContext", () => ({
@@ -87,11 +113,12 @@ const { SelectAreaProvider } = await import(
 );
 const { MeasureProvider } = await import("@/components/MapTools/MeasureContext");
 
-const INFO = "Click projects or components on the map to add them.";
+const INFO = "Click projects, components or your uploaded features to add them.";
 const MEASURE_INFO = "Click points on the map to measure or draw an area.";
 
-const BOUNDARY = { featureId: "{F1}", label: "Project Boundary" };
-const PUMPHOUSE = { featureId: "{A1}", label: "Proposed Pumphouse" };
+const BOUNDARY: SelectableHit = { kind: "eao", featureId: "{F1}", label: "Project Boundary" };
+const PUMPHOUSE: SelectableHit = { kind: "eao", featureId: "{A1}", label: "Proposed Pumphouse" };
+const WELL: SelectableHit = { kind: "imported", layerId: "wells", id: 7 };
 
 const fakeMap = () => {
   let zooms = true;
@@ -120,14 +147,23 @@ type FakeMap = ReturnType<typeof fakeMap>;
 let canvasContainer = document.createElement("div");
 const POINT_1_PX = { x: 500, y: 500 };
 
-const renderTools = (map: FakeMap | null = null) =>
-  render(
+/** The uploaded layer's features, as the map fetched them. */
+const toolsTree = (map: FakeMap | null, client: QueryClient) => (
+  <QueryClientProvider client={client}>
     <SelectAreaProvider>
       <MeasureProvider>
         <MapToolsControl map={map as never} />
       </MeasureProvider>
-    </SelectAreaProvider>,
-  );
+    </SelectAreaProvider>
+  </QueryClientProvider>
+);
+
+const renderTools = (map: FakeMap | null = null) => {
+  const client = new QueryClient();
+  client.setQueryData(importedFeaturesKey("wells"), WELLS_FEATURES);
+  const rendered = render(toolsTree(map, client));
+  return { ...rendered, rerender: () => rendered.rerender(toolsTree(map, client)) };
+};
 
 const selectArea = () => screen.getByRole("button", { name: "Select area" });
 const measure = () => screen.getByRole("button", { name: "Measure" });
@@ -206,6 +242,7 @@ beforeEach(() => {
   hit.dot = false;
   hit.feature = null;
   search.mockReset();
+  Object.values(drawn).forEach((mock) => mock.mockReset());
 });
 afterEach(cleanup);
 
@@ -692,12 +729,104 @@ describe("building a selection", () => {
   });
 });
 
+describe("selecting an uploaded feature", () => {
+  it("adds it under a click, named by its layer, once", async () => {
+    const map = fakeMap();
+    renderTools(map);
+    await userEvent.click(selectArea());
+
+    clickMap(map, WELL);
+    clickMap(map, BOUNDARY);
+    clickMap(map, WELL);
+
+    expect(selectedRows().map((row) => row.textContent)).toEqual([
+      "My wells",
+      "Project Boundary",
+    ]);
+  });
+
+  it("adds nothing for a feature its layer's data does not hold", async () => {
+    const map = fakeMap();
+    renderTools(map);
+    await userEvent.click(selectArea());
+
+    clickMap(map, { kind: "imported", layerId: "wells", id: 99 });
+
+    expect(infoShown()).toBe(true);
+  });
+
+  it("outlines it while selected, and takes the outline away with its ×", async () => {
+    const map = fakeMap();
+    renderTools(map);
+    await userEvent.click(selectArea());
+    clickMap(map, BOUNDARY);
+    expect(drawn.showImportedSelection).not.toHaveBeenCalled();
+
+    clickMap(map, WELL);
+    expect(drawn.showImportedSelection).toHaveBeenLastCalledWith(map, [WELL_SITE]);
+
+    await userEvent.click(button("Remove My wells"));
+    expect(selectedRows().map((row) => row.textContent)).toEqual(["Project Boundary"]);
+    expect(drawn.hideImportedSelection).toHaveBeenCalledWith(map);
+  });
+
+  it("highlights it in gold while its row is clicked", async () => {
+    const map = fakeMap();
+    renderTools(map);
+    await userEvent.click(selectArea());
+    clickMap(map, WELL);
+
+    await userEvent.click(button("My wells"));
+    expect(drawn.showHighlight).toHaveBeenCalledWith(map, {
+      objectName: null,
+      featureId: null,
+      geometry: WELL_SITE,
+    });
+
+    await userEvent.click(button("My wells"));
+    expect(drawn.hideHighlight).toHaveBeenCalledWith(map);
+  });
+
+  it("leaves the selection when its layer is deleted", async () => {
+    const map = fakeMap();
+    const { rerender } = renderTools(map);
+    await userEvent.click(selectArea());
+    clickMap(map, WELL);
+    clickMap(map, BOUNDARY);
+
+    const stored = imported.layers;
+    imported.layers = [];
+    try {
+      rerender();
+      expect(selectedRows().map((row) => row.textContent)).toEqual(["Project Boundary"]);
+    } finally {
+      imported.layers = stored;
+    }
+  });
+
+  it("is searched with by id, beside the EAO selection", async () => {
+    search.mockResolvedValue([]);
+    const map = fakeMap();
+    renderTools(map);
+    await userEvent.click(selectArea());
+    clickMap(map, WELL);
+    clickMap(map, BOUNDARY);
+
+    await userEvent.click(button("What’s here"));
+
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({ selection: ["{F1}"], imported_selection: [7] }),
+    );
+  });
+});
+
 describe("What's here", () => {
   it("searches the switched-on layers with the selection", async () => {
     await withResults();
 
     expect(search).toHaveBeenCalledWith({
       selection: ["{F1}"],
+      imported_selection: [],
       catalogue: [CARIBOU],
       hosted: [PIP],
       imported: ["wells"],

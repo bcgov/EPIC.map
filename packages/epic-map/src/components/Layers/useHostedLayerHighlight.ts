@@ -18,8 +18,10 @@ export const useHostedLayerHighlight = (objectName: string): readonly string[] =
 
 /** The EAO feature of the focused Selected row, highlighted in gold as Identify does. */
 export const useHostedLayerFocus = (objectName: string): string | null => {
-  const { focusedId } = useSelectArea();
-  return objectName === EAO_OBJECT_NAME ? focusedId : null;
+  const { selected, focusedId } = useSelectArea();
+  if (objectName !== EAO_OBJECT_NAME) return null;
+  const focused = selected.find(({ featureId }) => featureId === focusedId);
+  return focused && !focused.imported ? focused.featureId : null;
 };
 
 /** EAO features in the Select area selection. */
@@ -29,7 +31,7 @@ export const useHostedLayerSelection = (objectName: string): readonly string[] =
   return useMemo(
     () =>
       objectName === EAO_OBJECT_NAME
-        ? selected.map(({ featureId }) => featureId)
+        ? selected.filter(({ imported }) => !imported).map(({ featureId }) => featureId)
         : NONE,
     [objectName, selected],
   );

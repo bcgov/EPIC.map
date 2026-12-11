@@ -7,15 +7,21 @@ import {
   useRef,
   type ReactNode,
 } from "react";
+import type { Geometry } from "geojson";
 import type { FeatureAttribute } from "@/api/useMetaData";
 import type { WhatsHereKind } from "@/api/useWhatsHere";
 
 export type MapTool = "select" | "measure";
 
 export interface SelectedFeature {
+  /** Unique in the selection: an EAO feature id, or importedKey() of an uploaded one. */
   featureId: string;
   label: string;
+  /** Absent for an EAO feature. */
+  imported?: { layerId: string; id: number; geometry: Geometry };
 }
+
+export const importedKey = (id: number) => `imported:${id}`;
 
 export interface ResultFeature {
   /** Unique within its group. */

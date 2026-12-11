@@ -6,7 +6,7 @@ import type {
   WhatsHereLayerResult,
   WhatsHereRequest,
 } from "@/api/useWhatsHere";
-import type { ResultGroup } from "@/components/MapTools/SelectAreaContext";
+import type { ResultGroup, SelectedFeature } from "@/components/MapTools/SelectAreaContext";
 import { EAO_OBJECT_NAME, HOSTED_LAYERS, localLayerId } from "@/utils/localLayers";
 
 export interface SearchedLayer {
@@ -66,13 +66,14 @@ export const searchedLayers = ({
 ];
 
 export const whatsHereRequest = (
-  selection: readonly string[],
+  selected: readonly SelectedFeature[],
   layers: readonly SearchedLayer[],
 ): WhatsHereRequest => {
   const of = (kind: WhatsHereKind) =>
     layers.filter((layer) => layer.kind === kind).map(({ layer }) => layer);
   return {
-    selection: [...selection],
+    selection: selected.filter(({ imported }) => !imported).map(({ featureId }) => featureId),
+    imported_selection: selected.flatMap(({ imported }) => (imported ? [imported.id] : [])),
     catalogue: of("catalogue"),
     hosted: of("hosted"),
     imported: of("imported"),

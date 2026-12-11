@@ -173,13 +173,26 @@ const SelectFeatures = ({ ids }: { ids: string[] }) => {
   return null;
 };
 
+/** An uploaded feature, which the EAO layer does not draw. */
+const UPLOADED = {
+  featureId: "imported:7",
+  label: "My wells",
+  imported: {
+    layerId: "wells",
+    id: 7,
+    geometry: { type: "Point" as const, coordinates: [-123, 49] },
+  },
+};
+
 /** Turns on Select area, selects `ids` and focuses `focused`. */
 const Selecting = ({
   ids,
   focused = null,
+  uploaded = false,
 }: {
   ids: string[];
   focused?: string | null;
+  uploaded?: boolean;
 }) => {
   const area = useSelectArea();
   const started = useRef(false);
@@ -188,8 +201,9 @@ const Selecting = ({
     started.current = true;
     area.toggleTool("select");
     ids.forEach((featureId) => area.add({ featureId, label: featureId }));
+    if (uploaded) area.add(UPLOADED);
     if (focused) area.focus(focused);
-  }, [area, ids, focused]);
+  }, [area, ids, focused, uploaded]);
   return null;
 };
 
@@ -497,6 +511,28 @@ describe("the Select area selection on the map", () => {
       keys: ["{A1}"],
     });
     expect(showComponentHighlight).not.toHaveBeenCalled();
+  });
+
+  it("leaves uploaded features out of its outline and gold", () => {
+    render(
+      <SelectAreaProvider>
+        <RevealedComponentsProvider>
+          <Selecting ids={["{F1}"]} uploaded focused={UPLOADED.featureId} />
+          <HostedLayer objectName={EAO_OBJECT_NAME} />
+        </RevealedComponentsProvider>
+      </SelectAreaProvider>,
+    );
+
+    expect(showSelectionOutline).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ keys: ["{F1}"] }),
+    );
+    expect(appliedTo("point")).toContainEqual([
+      "in",
+      ["get", "feature_id"],
+      ["literal", ["{F1}"]],
+    ]);
+    expect(showLocalHighlight).not.toHaveBeenCalled();
   });
 
   it("takes the gold off when Select area closes", () => {

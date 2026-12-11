@@ -21,6 +21,7 @@ from flask import current_app
 from map_api.models.db import db
 from map_api.services.bcgw_service import BcgwService
 from map_api.services.local_layer_service import LocalLayerService
+from map_api.services.selection import Selection
 from map_api.services.user_layer_service import UserLayerService
 from map_api.utils.constant import WHATS_HERE_MAX_FEATURES, WHATS_HERE_MAX_OUTLINE_CHARS, WHATS_HERE_SIMPLIFY_METRES
 
@@ -34,10 +35,8 @@ class WhatsHereService:
     """Searches warehouse, hosted and imported layers with one selection."""
 
     @classmethod
-    def query(  # pylint: disable=too-many-arguments
-        cls, selection: list, catalogue: list, hosted: list, imported: list, user_id: int
-    ) -> list:
-        """Return each layer's features touching the selected EAO features: warehouse, hosted, then imported."""
+    def query(cls, selection: Selection, catalogue: list, hosted: list, imported: list) -> list:
+        """Return each layer's features touching the selection: warehouse, hosted, then imported."""
         results = []
 
         if catalogue:
@@ -57,14 +56,14 @@ class WhatsHereService:
             for name in hosted
         ]
         results += [
-            cls._guarded('imported', str(layer_id), partial(cls._imported, layer_id, selection, user_id))
+            cls._guarded('imported', str(layer_id), partial(cls._imported, layer_id, selection))
             for layer_id in imported
         ]
 
         return results
 
     @classmethod
-    def _hosted(cls, object_name: str, selection: list) -> dict:
+    def _hosted(cls, object_name: str, selection: Selection) -> dict:
         layer = LocalLayerService.layer_for(object_name)
         if layer is None:
             return cls._failed('hosted', object_name, NOT_FOUND_MESSAGE)
@@ -72,8 +71,8 @@ class WhatsHereService:
         return cls._found('hosted', object_name, features, matched)
 
     @classmethod
-    def _imported(cls, layer_id, selection: list, user_id: int) -> dict:
-        layer = UserLayerService.get_layer(layer_id, user_id)
+    def _imported(cls, layer_id, selection: Selection) -> dict:
+        layer = UserLayerService.get_layer(layer_id, selection.user_id)
         if layer is None:
             return cls._failed('imported', str(layer_id), NOT_FOUND_MESSAGE)
         ids, matched = UserLayerService.intersecting(layer.id, selection, WHATS_HERE_MAX_FEATURES)
@@ -91,7 +90,7 @@ class WhatsHereService:
             return cls._failed(kind, layer, SEARCH_FAILED_MESSAGE)
 
     @staticmethod
-    def _outline(selection: list) -> Optional[str]:
+    def _outline(selection: Selection) -> Optional[str]:
         """Return the selection as WKT short enough to send; '' when none exists, None when too detailed."""
         for tolerance in WHATS_HERE_SIMPLIFY_METRES:
             outline = LocalLayerService.selection_outline(selection, tolerance)
