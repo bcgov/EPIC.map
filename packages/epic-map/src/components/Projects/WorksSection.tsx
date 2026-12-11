@@ -50,9 +50,10 @@ const WorkItem = ({ work }: { work: ProjectWork }) => {
           sx={{
             flexGrow: 1,
             minWidth: 0,
-            fontSize: "1rem",
+            fontSize: "0.875rem",
             fontWeight: 700,
-            lineHeight: "1.375rem",
+            lineHeight: "1.25rem",
+            overflowWrap: "anywhere",
             color: TEXT_COLOR,
           }}
         >
