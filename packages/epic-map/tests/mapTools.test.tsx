@@ -689,7 +689,7 @@ describe("building a selection", () => {
     expect(name.getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("removes one row with its ×, and every row with Clear all", async () => {
+  it("removes one row with its ×, leaving Select area on", async () => {
     const map = fakeMap();
     renderTools(map);
     await userEvent.click(selectArea());
@@ -699,9 +699,53 @@ describe("building a selection", () => {
     await userEvent.click(button("Remove Project Boundary"));
     expect(selectedRows().map((row) => row.textContent)).toEqual(["Proposed Pumphouse"]);
 
-    await userEvent.click(button("Clear all"));
+    await userEvent.click(button("Remove Proposed Pumphouse"));
     expect(infoShown()).toBe(true);
     expect(selectArea().getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("clears every row and turns Select area off with Clear all, leaving clicks to Identify", async () => {
+    const map = fakeMap();
+    renderTools(map);
+    await userEvent.click(selectArea());
+    const [[, handler]] = map.on.mock.calls;
+    clickMap(map, BOUNDARY);
+    clickMap(map, PUMPHOUSE);
+
+    await userEvent.click(button("Clear all"));
+
+    expect(selectArea().getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("heading", { name: "Selected" })).toBeNull();
+    expect(infoShown()).toBe(false);
+    expect(map.off).toHaveBeenCalledWith("click", handler);
+  });
+
+  it("hands focus to the Select area button when Clear all closes the panel", async () => {
+    const map = fakeMap();
+    renderTools(map);
+    await userEvent.click(selectArea());
+    clickMap(map, BOUNDARY);
+
+    button("Clear all").focus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(selectArea().getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(selectArea());
+  });
+
+  it("starts an empty selection when Select area is turned on after Clear all", async () => {
+    const map = fakeMap();
+    renderTools(map);
+    await userEvent.click(selectArea());
+    clickMap(map, BOUNDARY);
+    await userEvent.click(button("Clear all"));
+
+    await userEvent.click(selectArea());
+    expect(selectArea().getAttribute("aria-pressed")).toBe("true");
+    expect(infoShown()).toBe(true);
+
+    clickMap(map, PUMPHOUSE);
+    expect(selectedRows().map((row) => row.textContent)).toEqual(["Proposed Pumphouse"]);
   });
 
   it("discards the selection when Select area is turned off", async () => {
@@ -925,14 +969,14 @@ describe("What's here", () => {
     expect(button("Adams Lake Indian Band")).toBeDefined();
   });
 
-  it("resets everything with Clear all", async () => {
+  it("resets everything and turns Select area off with Clear all", async () => {
     await withResults();
     await userEvent.click(button("Groundhog"));
 
     await userEvent.click(button("Clear all"));
 
     expect(screen.queryByRole("heading", { name: "Selected from layers" })).toBeNull();
-    expect(infoShown()).toBe(true);
+    expect(selectArea().getAttribute("aria-pressed")).toBe("false");
   });
 
   it("discards the results when the selection changes", async () => {

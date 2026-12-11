@@ -163,7 +163,7 @@ export const selectAreaReducer = (
             : state.focused,
       });
     case "clear":
-      return { ...INITIAL_STATE, tool: state.tool };
+      return INITIAL_STATE;
     case "focus":
       return { ...state, focused: sameFocus(state.focused, action.focus) ? null : action.focus };
     case "unfocus":
@@ -212,7 +212,7 @@ interface SelectArea extends SelectAreaState {
   /** Skips any feature already in. */
   add: (...features: SelectedFeature[]) => void;
   remove: (featureId: string) => void;
-  /** Clears selection, results and highlights. */
+  /** Clears selection, results and highlights, and turns Select area off. */
   clear: () => void;
   /** The focused Selected row, if any. */
   focusedId: string | null;
