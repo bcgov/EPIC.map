@@ -109,6 +109,23 @@ describe("switching a layer on", () => {
     expect(api.post.mock.calls[0][1]).toMatchObject({ last_updated: null });
   });
 
+  it("keeps a switch made while the list is still loading", async () => {
+    const load = deferred<{ data: unknown }>();
+    api.get.mockReturnValueOnce(load.promise);
+    api.post.mockImplementation(pending);
+    const { result, queryClient } = renderWithClient(() => useAppliedLayers());
+    await waitFor(() => expect(api.get).toHaveBeenCalledOnce());
+
+    act(() => result.current.applyLayer(catalogue(3), 100));
+    await waitFor(() => expect(result.current.layers).toHaveLength(1));
+    await act(async () => load.resolve({ data: [] }));
+    await flush();
+
+    expect(
+      queryClient.getQueryData<{ id: string }[]>(KEY)?.map(({ id }) => id),
+    ).toEqual(["cat-pkg-3"]);
+  });
+
   it("takes it back out when refused", async () => {
     const post = deferred<never>();
     api.post.mockReturnValue(post.promise);
