@@ -197,7 +197,7 @@ const ComponentTypeSection = ({
         sx={{
           display: "flex",
           alignItems: "center",
-          gap: "0.25rem",
+          gap: "0.125rem",
           paddingBottom: "0.5rem",
           borderRadius: "0.25rem",
           "&:focus-visible": {
@@ -209,7 +209,7 @@ const ComponentTypeSection = ({
         <ExpandMoreIcon
           aria-hidden
           sx={{
-            fontSize: "1.5rem",
+            fontSize: "1.125rem",
             color: SECONDARY_TEXT_COLOR,
             transform: open ? "none" : "rotate(-90deg)",
             transition: "transform 150ms",
@@ -401,10 +401,10 @@ export default function MapLayersSection({
         borderColor: "divider",
       }}
     >
-      <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
         <LayersOutlinedIcon
           aria-hidden
-          sx={{ fontSize: "1.25rem", color: TEXT_COLOR }}
+          sx={{ fontSize: "1.125rem", color: TEXT_COLOR }}
         />
         <Typography
           id="epic-map-project-layers"
