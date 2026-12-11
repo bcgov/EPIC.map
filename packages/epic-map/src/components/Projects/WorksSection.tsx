@@ -12,6 +12,12 @@ import {
   workStateBadge,
 } from "@/components/Projects/projectUtils";
 
+/** 13px: a step below the meta line. */
+const WORK_DESCRIPTION_TEXT = {
+  fontSize: "0.8125rem",
+  lineHeight: "1.25rem",
+} as const;
+
 const COUNT_FILL = "#d8eafd";
 const COUNT_TEXT = "#053662";
 
@@ -24,13 +30,13 @@ const WorkStateBadge = ({ state }: { state: string | null }) => {
         display: "inline-flex",
         alignItems: "center",
         flexShrink: 0,
-        height: "1.5rem",
-        padding: "0 0.5rem",
+        height: "1.25rem",
+        padding: "0 0.375rem",
         border: `1px solid ${border}`,
-        borderRadius: "0.75rem",
+        borderRadius: "0.625rem",
         backgroundColor: fill,
         color: TEXT_COLOR,
-        fontSize: "0.75rem",
+        fontSize: "0.6875rem",
         lineHeight: "1rem",
         whiteSpace: "nowrap",
       }}
@@ -67,7 +73,12 @@ const WorkItem = ({ work }: { work: ProjectWork }) => {
         </Typography>
       )}
       {work.description && (
-        <ExpandableText text={work.description} lines={1} marginTop="0.25rem" />
+        <ExpandableText
+          text={work.description}
+          lines={1}
+          marginTop="0.25rem"
+          textStyle={WORK_DESCRIPTION_TEXT}
+        />
       )}
     </Box>
   );
@@ -90,7 +101,7 @@ export default function WorksSection({ projectId }: { projectId: number }) {
         sx={{
           display: "flex",
           alignItems: "center",
-          gap: "0.5rem",
+          gap: "0.25rem",
           borderRadius: "0.25rem",
           "&:focus-visible": { outline: `2px solid ${LINK_COLOR}`, outlineOffset: "2px" },
         }}
@@ -98,7 +109,7 @@ export default function WorksSection({ projectId }: { projectId: number }) {
         <ExpandMoreIcon
           aria-hidden
           sx={{
-            fontSize: "1.5rem",
+            fontSize: "1.125rem",
             color: TEXT_COLOR,
             transform: open ? "none" : "rotate(-90deg)",
             transition: "transform 150ms",

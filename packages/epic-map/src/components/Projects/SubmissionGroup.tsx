@@ -35,7 +35,10 @@ const FLAGS = {
   adjusted: { text: "Adjusted by GIS", color: "#8a6a00", Icon: EditNoteIcon },
 } as const;
 
-const LABEL_TEXT = { fontSize: "0.75rem", lineHeight: "1.125rem" } as const;
+const LABEL_TEXT = { fontSize: "0.75rem", lineHeight: "1rem" } as const;
+
+/** Under the type heading's text: its chevron and gap. */
+const INDENT = "1.25rem";
 
 export const listSx = { margin: 0, padding: 0, listStyle: "none" } as const;
 
@@ -63,13 +66,17 @@ const ComponentFlag = ({ flag }: { flag: Flag | null }) => {
       sx={{
         display: "inline-flex",
         alignItems: "center",
-        gap: "2px",
+        gap: "1px",
         flexShrink: 0,
         color,
       }}
     >
-      <Icon aria-hidden sx={{ fontSize: "1rem" }} />
-      <Typography component="span" noWrap sx={{ ...LABEL_TEXT, color }}>
+      <Icon aria-hidden sx={{ fontSize: "0.875rem" }} />
+      <Typography
+        component="span"
+        noWrap
+        sx={{ ...LABEL_TEXT, fontSize: "0.6875rem", color }}
+      >
         {text}
       </Typography>
     </Box>
@@ -99,7 +106,7 @@ const EYE_CLASS = "epic-map-component-eye";
 const rowSx = {
   display: "flex",
   alignItems: "center",
-  gap: "0.5rem",
+  gap: "0.375rem",
   borderRadius: "0.25rem",
   "&:hover": { backgroundColor: ACTIVE_FILL },
   [`&:hover .${EYE_CLASS}, &:focus-within .${EYE_CLASS}`]: { opacity: 1 },
@@ -193,8 +200,11 @@ const LabelEntry = ({ group, controls }: LabelEntryProps) => {
   const toggleLabel = () => controls.setShown(group.featureIds, !labelShown);
 
   return (
-    <Box component="li" sx={{ padding: "0.125rem 0.5rem 0.125rem 1.5rem" }}>
-      <Box sx={{ ...rowSx, padding: "0.125rem 0" }}>
+    <Box
+      component="li"
+      sx={{ padding: `0.0625rem 0.25rem 0.0625rem ${INDENT}` }}
+    >
+      <Box sx={{ ...rowSx, padding: "0.0625rem 0" }}>
         <Bullet category={first.features[0].styleCategory} />
         {single ? (
           <Selectable
@@ -240,7 +250,7 @@ const LabelEntry = ({ group, controls }: LabelEntryProps) => {
               <Box
                 key={variant.key}
                 component="li"
-                sx={{ ...rowSx, padding: "0.125rem 0 0.125rem 0.75rem" }}
+                sx={{ ...rowSx, padding: "0.0625rem 0 0.0625rem 0.75rem" }}
               >
                 <Selectable
                   selected={controls.selectedKey === variant.key}
@@ -315,7 +325,7 @@ export default function SubmissionGroup({
           display: "flex",
           alignItems: "center",
           gap: "0.25rem",
-          padding: "0 0 0.25rem 1.5rem",
+          padding: `0 0 0.25rem ${INDENT}`,
         }}
       >
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
@@ -323,7 +333,6 @@ export default function SubmissionGroup({
             component="h5"
             sx={{
               ...LABEL_TEXT,
-              lineHeight: "1rem",
               fontWeight: 700,
               overflowWrap: "anywhere",
               color: TEXT_COLOR,
@@ -363,7 +372,7 @@ export default function SubmissionGroup({
           onClick={onToggleExpanded}
           aria-expanded={expanded}
           sx={{
-            margin: "0.5rem 0 0.5rem 1.5rem",
+            margin: `0.25rem 0 0.25rem ${INDENT}`,
             ...LABEL_TEXT,
             fontWeight: 700,
             color: LINK_COLOR,

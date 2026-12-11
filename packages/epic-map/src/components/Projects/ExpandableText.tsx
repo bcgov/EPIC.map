@@ -11,6 +11,8 @@ type ExpandableTextProps = {
   /** Lines shown while collapsed. */
   lines: number;
   marginTop?: string;
+  /** Font size and line height, for the text and its toggle. */
+  textStyle?: { fontSize: string; lineHeight: string };
 };
 
 /** Clamped with an ellipsis until expanded; the toggle only appears when there is more. */
@@ -18,6 +20,7 @@ export default function ExpandableText({
   text,
   lines,
   marginTop = "0.5rem",
+  textStyle = BODY_TEXT,
 }: ExpandableTextProps) {
   const textRef = useRef<HTMLParagraphElement | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -35,7 +38,7 @@ export default function ExpandableText({
         ref={textRef}
         sx={{
           marginTop,
-          ...BODY_TEXT,
+          ...textStyle,
           color: TEXT_COLOR,
           ...(expanded
             ? {}
@@ -59,7 +62,7 @@ export default function ExpandableText({
           sx={{
             display: "block",
             marginTop: "0.25rem",
-            ...BODY_TEXT,
+            ...textStyle,
             color: LINK_COLOR,
           }}
         >
