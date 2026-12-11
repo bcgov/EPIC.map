@@ -1,9 +1,8 @@
-import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "react-oidc-context";
 import { AxiosError } from "axios";
 import { request } from "@/utils/axiosUtils";
-import { CurrentUser, Permission } from "@/models/User";
+import { CurrentUser } from "@/models/User";
 
 const CURRENT_USER_QUERY_KEY = ["users", "me"];
 
@@ -37,14 +36,4 @@ export const useCurrentUser = () => {
     /** Signed in with IDIR, but not entitled to this application. */
     isAccessDenied: status === 401 || status === 403,
   };
-};
-
-/** Whether the signed-in user holds at least one of the given permissions. */
-export const useHasPermission = (permissions: Permission[]): boolean => {
-  const { user } = useCurrentUser();
-
-  return useMemo(
-    () => permissions.some((permission) => user?.permissions?.includes(permission)),
-    [permissions, user],
-  );
 };
