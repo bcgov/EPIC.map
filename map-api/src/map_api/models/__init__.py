@@ -15,7 +15,7 @@
 """This exports all of the models and schemas used by the application."""
 
 from .audit_event import AuditEvent
-from .db import db, ma, migrate
+from .db import db, migrate
 from .user import User
 from .user_applied_layer import UserAppliedLayer
 from .user_favourite_folder import UserFavouriteFolder

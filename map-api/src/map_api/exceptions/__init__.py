@@ -11,27 +11,10 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Application Specific Exceptions, to manage the business errors.
-
-@log_error - a decorator to automatically log the exception to the logger provided
-
-BusinessException - error, status_code - Business rules error
-error - a description of the error {code / description: classname / full text}
-status_code - where possible use HTTP Error Codes
-"""
+"""Application specific HTTP exceptions."""
 from werkzeug.exceptions import (
     BadRequest, Conflict, Forbidden, NotFound, RequestEntityTooLarge, ServiceUnavailable, UnprocessableEntity)
 from werkzeug.wrappers.response import Response
-
-
-class BusinessError(Exception):
-    """Exception that adds error code and error."""
-
-    def __init__(self, error, status_code, *args, **kwargs):
-        """Return a valid BusinessException."""
-        super().__init__(*args, **kwargs)
-        self.error = error
-        self.status_code = status_code
 
 
 class ResourceExistsError(Conflict):

@@ -15,16 +15,6 @@
 from enum import Enum
 
 
-class HttpMethod(Enum):
-    """Http methods."""
-
-    GET = 'GET'
-    PUT = 'PUT'
-    POST = 'POST'
-    PATCH = 'PATCH'
-    DELETE = 'DELETE'
-
-
 class PermissionEnum(Enum):
     """Permission levels a user can hold in the application.
 
