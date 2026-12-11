@@ -30,7 +30,6 @@ from map_api.exceptions import BadRequestError, ResourceNotFoundError
 from map_api.schemas.user_layer import UserLayerImportSchema, UserLayerSchema, UserLayerUpdateSchema
 from map_api.services.user_layer_service import UserLayerService
 from map_api.services.user_service import UserService
-from map_api.utils.util import cors_preflight
 
 from .apihelper import Api as ApiHelper
 
@@ -62,8 +61,7 @@ def _gzipped(chunks: Iterable[str]) -> Iterator[bytes]:
     yield compressor.flush()
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('', methods=['GET', 'OPTIONS'])
+@API.route('', methods=['GET'])
 class ImportedLayers(Resource):
     """The layers the signed-in user has imported."""
 
@@ -80,8 +78,7 @@ class ImportedLayers(Resource):
         return UserLayerSchema(many=True).dump(layers), HTTPStatus.OK
 
 
-@cors_preflight('OPTIONS, PUT, PATCH, DELETE')
-@API.route('/<uuid:layer_id>', methods=['PUT', 'PATCH', 'DELETE', 'OPTIONS'])
+@API.route('/<uuid:layer_id>', methods=['PUT', 'PATCH', 'DELETE'])
 @API.doc(params={'layer_id': 'The layer identifier, chosen by the client'})
 class ImportedLayer(Resource):
     """One imported layer."""
@@ -143,8 +140,7 @@ class ImportedLayer(Resource):
         return '', HTTPStatus.NO_CONTENT
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/<uuid:layer_id>/features', methods=['GET', 'OPTIONS'])
+@API.route('/<uuid:layer_id>/features', methods=['GET'])
 @API.doc(params={'layer_id': 'The layer identifier'})
 class ImportedLayerFeatures(Resource):
     """The features of one imported layer."""

@@ -118,6 +118,9 @@ export const useAppliedLayers = () => {
 
   const savingOpacity = useRef(new Set<string>());
 
+  // The opacity before a run of slider changes, which a failed save restores.
+  const opacityBefore = useRef(new Map<string, number>());
+
   const { data, isPending, error, refetch } = useQuery({
     queryKey: APPLIED_LAYERS_KEY,
     queryFn: async ({ signal }) => {
@@ -252,7 +255,9 @@ export const useAppliedLayers = () => {
 
       if (!applied) return;
 
-      const previous = applied.opacity;
+      if (!opacityBefore.current.has(layerId)) {
+        opacityBefore.current.set(layerId, applied.opacity);
+      }
       patchCache(layerId, { opacity: percent });
 
       cancelOpacitySave(layerId);
@@ -262,11 +267,16 @@ export const useAppliedLayers = () => {
           opacityTimers.current.delete(layerId);
 
           const row = readCache().find((entry) => entry.id === layerId);
-          if (!row) return;
+          if (!row) {
+            opacityBefore.current.delete(layerId);
+            return;
+          }
           if (row.appliedId === PENDING_APPLIED_ID) {
             saveOpacityRef.current?.(layerId, percent);
             return;
           }
+          const previous = opacityBefore.current.get(layerId) ?? row.opacity;
+          opacityBefore.current.delete(layerId);
           savingOpacity.current.add(layerId);
           opacityMutate({
             appliedId: row.appliedId,
@@ -297,6 +307,7 @@ export const useAppliedLayers = () => {
       if (!applied || applied.appliedId === PENDING_APPLIED_ID) return;
 
       cancelOpacitySave(layerId);
+      opacityBefore.current.delete(layerId);
       removeMutate(applied);
     },
     [readCache, removeMutate, cancelOpacitySave],

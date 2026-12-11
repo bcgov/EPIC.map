@@ -519,7 +519,11 @@ class BcgwService:
         if remembered is not None:
             return remembered
 
-        columns = cls._style_label_columns(object_name)
+        try:
+            columns = cls._style_label_columns(object_name)
+        except ServiceUnavailableError:
+            # Not remembered: a timeout says nothing about the style.
+            return []
         cache.set(key, columns, timeout=LAYER_LABEL_CACHE_TTL_SECONDS)
         return columns
 
@@ -527,23 +531,18 @@ class BcgwService:
     def _style_label_columns(cls, object_name: str) -> list:
         """Return the label columns read off the layer's published SLD.
 
-        A style that cannot be read leaves the feature unnamed rather than
-        raising: the heading falls back to the layer's own name, which is a
-        worse answer than a name but a better one than an error.
+        An unreadable or oversized style gives no columns; a timeout raises ServiceUnavailableError.
         """
-        try:
-            body = cls._read(
-                object_name,
-                {
-                    'service': 'WMS',
-                    'version': '1.1.1',
-                    'request': 'GetStyles',
-                    'layers': f'pub:{object_name}',
-                },
-                BCGW_STYLE_BYTE_LIMIT,
-            )
-        except ServiceUnavailableError:
-            return []
+        body = cls._read(
+            object_name,
+            {
+                'service': 'WMS',
+                'version': '1.1.1',
+                'request': 'GetStyles',
+                'layers': f'pub:{object_name}',
+            },
+            BCGW_STYLE_BYTE_LIMIT,
+        )
 
         if body is None or OWS_EXCEPTION_REPORT.search(body):
             return []

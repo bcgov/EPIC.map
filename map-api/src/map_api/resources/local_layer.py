@@ -21,12 +21,11 @@ from marshmallow import ValidationError
 
 from map_api.auth import auth
 from map_api.exceptions import BadRequestError, ResourceNotFoundError
+from map_api.schemas.catalogue_layer import ObjectNameSchema
 from map_api.schemas.local_layer import (
-    FeatureKeySchema, LocalLayerFeatureSchema, LocalLayerInfoSchema, LocalLayerStyleSchema, LocalObjectNameSchema,
-    TileAddressSchema)
+    FeatureKeySchema, LocalLayerFeatureSchema, LocalLayerInfoSchema, LocalLayerStyleSchema, TileAddressSchema)
 from map_api.services.local_layer_service import LocalLayerService
 from map_api.utils.constant import LOCAL_TILE_CACHE_SECONDS
-from map_api.utils.util import cors_preflight
 
 from .apihelper import Api as ApiHelper
 
@@ -58,7 +57,7 @@ def _registered_layer(object_name: str):
     guarantees the table reaching SQL is one of ours.
     """
     try:
-        LocalObjectNameSchema().load({'object_name': object_name})
+        ObjectNameSchema().load({'object_name': object_name})
     except ValidationError as exc:
         raise BadRequestError(str(exc.messages)) from exc
 
@@ -68,8 +67,7 @@ def _registered_layer(object_name: str):
     return layer
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/<string:object_name>', methods=['GET', 'OPTIONS'])
+@API.route('/<string:object_name>', methods=['GET'])
 class LocalLayerInfo(Resource):
     """One hosted layer, as the panel describes it."""
 
@@ -92,9 +90,8 @@ class LocalLayerInfo(Resource):
         }), HTTPStatus.OK
 
 
-@cors_preflight('GET, OPTIONS')
 @API.route('/<string:object_name>/tiles/<int:z>/<int:x>/<int:y>',
-           methods=['GET', 'OPTIONS'])
+           methods=['GET'])
 class LocalLayerTile(Resource):
     """One vector tile of a layer we host."""
 
@@ -145,8 +142,7 @@ class LocalLayerTile(Resource):
         return response
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/<string:object_name>/style', methods=['GET', 'OPTIONS'])
+@API.route('/<string:object_name>/style', methods=['GET'])
 class LocalLayerStyle(Resource):
     """How to draw a layer we host."""
 
@@ -179,9 +175,8 @@ class LocalLayerStyle(Resource):
         return LocalLayerStyleSchema().dump(style), HTTPStatus.OK
 
 
-@cors_preflight('GET, OPTIONS')
 @API.route('/<string:object_name>/features/<string:feature_key>',
-           methods=['GET', 'OPTIONS'])
+           methods=['GET'])
 class LocalLayerFeature(Resource):
     """One feature of a layer we host, in full."""
 

@@ -27,6 +27,18 @@ export const IMPORTED_LAYERS_KEY = epicMapQueryKey("users", "me", "imported-laye
 export const importedFeaturesKey = (layerId: string) =>
   epicMapQueryKey("users", "me", "imported-layers", layerId, "features");
 
+/** A cached feature by id, compared as strings since What's here sends string ids. */
+export const findImportedFeature = (
+  queryClient: QueryClient,
+  layerId: string,
+  featureId: string | number | undefined,
+) =>
+  featureId === undefined
+    ? null
+    : (queryClient
+        .getQueryData<FeatureCollection>(importedFeaturesKey(layerId))
+        ?.features.find(({ id }) => String(id) === String(featureId)) ?? null);
+
 /** One fetch per layer, shared by the map and the edit preview. */
 export const importedFeaturesQuery = (api: AxiosInstance, layerId: string) => ({
   queryKey: importedFeaturesKey(layerId),

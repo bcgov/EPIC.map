@@ -19,8 +19,6 @@ promises should be a stated shape, even when our own ingest wrote the value.
 
 from marshmallow import EXCLUDE, Schema, fields, validate
 
-from map_api.utils.constant import OBJECT_NAME_PATTERN
-
 
 class LocalLayerSourceSchema(Schema):
     """The zoom range tiles are asked for over."""
@@ -249,19 +247,4 @@ class FeatureKeySchema(Schema):
         required=True,
         validate=validate.Regexp(r'^[0-9A-Fa-f]{32}$'),
         metadata={'description': 'The feature identifier carried in the tile'},
-    )
-
-
-class LocalObjectNameSchema(Schema):
-    """The layer being asked for."""
-
-    class Meta:  # pylint: disable=too-few-public-methods
-        """Exclude unknown fields in the deserialized output."""
-
-        unknown = EXCLUDE
-
-    object_name = fields.Str(
-        required=True,
-        validate=validate.Regexp(OBJECT_NAME_PATTERN),
-        metadata={'description': 'The BCGW object name of a layer we host'},
     )

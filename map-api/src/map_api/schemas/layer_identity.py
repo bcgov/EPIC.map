@@ -23,6 +23,8 @@ without replacing the control.
 
 from marshmallow import EXCLUDE, Schema, fields, validate
 
+from map_api.utils.constant import OBJECT_NAME_PATTERN
+
 
 # A CKAN dataset uuid. Not a slug: a slug changes when a dataset is retitled
 # and the uuid does not, and the metadata link is built from what is stored.
@@ -30,11 +32,6 @@ PACKAGE_ID_PATTERN = (
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}'
     r'-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 )
-
-# A BCGW object name, e.g. WHSE_ADMIN_BOUNDARIES.CLAB_INDIAN_RESERVES. Excludes
-# ':' (smuggling another namespace past the client's 'pub:' prefix), ',' (many
-# layers in one LAYERS=) and '/?#%' and whitespace (escaping the parameter).
-OBJECT_NAME_PATTERN = r'^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$'
 
 # The longest a display name may be, matching the column it is stored in.
 MAX_DISPLAY_NAME_LENGTH = 200

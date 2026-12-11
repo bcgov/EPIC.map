@@ -23,7 +23,6 @@ from map_api.schemas.user_applied_layer import (
     UserAppliedLayerRequestSchema, UserAppliedLayerSchema, UserAppliedLayerUpdateSchema)
 from map_api.services.user_applied_layer_service import UserAppliedLayerService
 from map_api.services.user_service import UserService
-from map_api.utils.util import cors_preflight
 
 from .apihelper import Api as ApiHelper
 
@@ -43,8 +42,7 @@ applied_layer_update_model = ApiHelper.convert_ma_schema_to_restx_model(
 )
 
 
-@cors_preflight('GET, OPTIONS, POST')
-@API.route('', methods=['GET', 'POST', 'OPTIONS'])
+@API.route('', methods=['GET', 'POST'])
 class AppliedLayers(Resource):
     """The layers the signed-in user currently has applied."""
 
@@ -82,8 +80,7 @@ class AppliedLayers(Resource):
         )
 
 
-@cors_preflight('OPTIONS, PATCH, DELETE')
-@API.route('/<int:layer_id>', methods=['PATCH', 'DELETE', 'OPTIONS'])
+@API.route('/<int:layer_id>', methods=['PATCH', 'DELETE'])
 @API.doc(params={'layer_id': 'The applied layer identifier'})
 class AppliedLayer(Resource):
     """One applied layer."""

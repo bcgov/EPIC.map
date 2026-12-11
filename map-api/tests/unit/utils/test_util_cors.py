@@ -14,34 +14,11 @@
 
 """Tests to assure the CORS utilities.
 
-Test-Suite to ensure that the CORS decorator is working as expected.
+Test-Suite to ensure the API answers only the origins it is configured for.
 """
 import pytest
 
-from map_api.utils.util import allowedorigins, cors_preflight, parse_csv
-
-
-TEST_CORS_METHODS_DATA = [
-    ('GET'),
-    ('PUT'),
-    ('POST'),
-    ('GET,PUT'),
-    ('GET,POST'),
-    ('PUT,POST'),
-    ('GET,PUT,POST'),
-]
-
-
-@pytest.mark.parametrize('methods', TEST_CORS_METHODS_DATA)
-def test_cors_preflight_post(methods):
-    """Assert that the options methos is added to the class and that the correct access controls are set."""
-    @cors_preflight(methods)  # pylint: disable=too-few-public-methods
-    class TestCors():
-        pass
-
-    rv = TestCors().options()  # pylint: disable=no-member
-    assert rv[2]['Access-Control-Allow-Origin'] == '*'
-    assert rv[2]['Access-Control-Allow-Methods'] == methods
+from map_api.utils.util import allowedorigins, parse_csv
 
 
 TEST_CORS_ORIGIN_DATA = [
@@ -113,3 +90,29 @@ def test_credentials_are_not_enabled(app, client):
     response = client.get('/ops/healthz', headers={'Origin': origin})
 
     assert 'Access-Control-Allow-Credentials' not in response.headers
+
+
+PREFLIGHT = {
+    'Access-Control-Request-Method': 'PATCH',
+    'Access-Control-Request-Headers': 'Authorization, Content-Type',
+}
+
+
+def test_an_api_preflight_from_a_configured_origin_is_allowed(app, client):
+    """A browser may go on to call the API from an origin the environment names."""
+    origin = app.config['CORS_ORIGINS'][0]
+
+    response = client.options('/api/users/me/layers/5', headers={'Origin': origin, **PREFLIGHT})
+
+    assert response.status_code == 200
+    assert response.headers.get('Access-Control-Allow-Origin') == origin
+    assert 'PATCH' in response.headers.get('Access-Control-Allow-Methods', '')
+
+
+def test_an_api_preflight_from_an_unconfigured_origin_is_not_allowed(client):
+    """No wildcard on a preflight either: the browser blocks the call."""
+    response = client.options(
+        '/api/users/me/layers/5', headers={'Origin': 'https://evil.example', **PREFLIGHT}
+    )
+
+    assert 'Access-Control-Allow-Origin' not in response.headers

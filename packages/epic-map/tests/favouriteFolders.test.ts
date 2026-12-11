@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { toFavouriteFolder } from "@/api/useFavouriteFolders";
-import { toFavouriteLayer } from "@/api/useFavouriteLayers";
+import { QueryClient } from "@tanstack/react-query";
+import { FOLDERS_KEY, toFavouriteFolder } from "@/api/useFavouriteFolders";
+import { FAVOURITES_KEY, toFavouriteLayer } from "@/api/useFavouriteLayers";
 import {
   FAVOURITE_DRAG_TYPE,
   droppedLayerId,
@@ -37,6 +38,19 @@ const fakeTransfer = (data: Record<string, string> = {}) => {
     },
   } as unknown as DataTransfer;
 };
+
+describe("favourite query keys", () => {
+  it("leaves folders alone when favourites are invalidated", () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(FAVOURITES_KEY, []);
+    queryClient.setQueryData(FOLDERS_KEY, []);
+
+    void queryClient.invalidateQueries({ queryKey: FAVOURITES_KEY });
+
+    expect(queryClient.getQueryState(FAVOURITES_KEY)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(FOLDERS_KEY)?.isInvalidated).toBe(false);
+  });
+});
 
 describe("toFavouriteFolder", () => {
   it("carries the row id that every folder call addresses", () => {

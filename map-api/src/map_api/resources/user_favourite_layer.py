@@ -24,7 +24,6 @@ from map_api.schemas.user_favourite_layer import (
     UserFavouriteLayerUpdateSchema)
 from map_api.services.user_favourite_layer_service import UserFavouriteLayerService
 from map_api.services.user_service import UserService
-from map_api.utils.util import cors_preflight
 
 from .apihelper import Api as ApiHelper
 
@@ -47,8 +46,7 @@ favourite_update_model = ApiHelper.convert_ma_schema_to_restx_model(
 )
 
 
-@cors_preflight('GET, OPTIONS, POST')
-@API.route('', methods=['GET', 'POST', 'OPTIONS'])
+@API.route('', methods=['GET', 'POST'])
 class Favourites(Resource):
     """The layers the signed-in user has favourited."""
 
@@ -88,8 +86,7 @@ class Favourites(Resource):
 
 # Registered before the id route below. '/order' cannot be read as an int, so
 # the converter keeps the two apart whatever order they are matched in.
-@cors_preflight('OPTIONS, PUT')
-@API.route('/order', methods=['PUT', 'OPTIONS'])
+@API.route('/order', methods=['PUT'])
 class FavouritesOrder(Resource):
     """The order the user's favourites are listed in."""
 
@@ -114,8 +111,7 @@ class FavouritesOrder(Resource):
         return UserFavouriteLayerSchema(many=True).dump(favourites), HTTPStatus.OK
 
 
-@cors_preflight('OPTIONS, PATCH, DELETE')
-@API.route('/<int:favourite_id>', methods=['PATCH', 'DELETE', 'OPTIONS'])
+@API.route('/<int:favourite_id>', methods=['PATCH', 'DELETE'])
 @API.doc(params={'favourite_id': 'The favourite identifier'})
 class Favourite(Resource):
     """One favourite layer."""

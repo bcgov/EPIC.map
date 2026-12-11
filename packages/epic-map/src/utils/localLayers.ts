@@ -99,6 +99,20 @@ export const LOCAL_LAYER_OBJECT_NAMES: readonly string[] = HOSTED_LAYERS.map(
 export const localLayerId = (objectName: string): string =>
   `local-${objectName}`;
 
+/** Hosted layers switched on, other than EAO's, named as their favourite row names them. */
+export const shownHostedLayers = (
+  favourites: readonly { id: string; name: string }[],
+  visibleIds: ReadonlySet<string>,
+) =>
+  HOSTED_LAYERS.filter(
+    ({ objectName }) =>
+      objectName !== EAO_OBJECT_NAME && visibleIds.has(localLayerId(objectName)),
+  ).map((spec) => {
+    const layerId = localLayerId(spec.objectName);
+    const name = favourites.find(({ id }) => id === layerId)?.name;
+    return { spec, layerId, name: name || spec.objectName };
+  });
+
 /** Whether this layer's slider sets outline width instead of opacity. */
 export const hasWidthSlider = (
   objectName: string | null | undefined,

@@ -7,12 +7,8 @@ import { useMapWidget } from "@/widget/MapWidgetContext";
 
 const FOLDERS_PATH = "/users/me/favourites/folders";
 
-export const FOLDERS_KEY = epicMapQueryKey(
-  "users",
-  "me",
-  "favourites",
-  "folders",
-);
+// Not under FAVOURITES_KEY: keys match by prefix, so a favourites refetch would refetch folders too.
+export const FOLDERS_KEY = epicMapQueryKey("users", "me", "favourite-folders");
 
 interface FavouriteFolderResponse {
   id: number;

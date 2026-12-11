@@ -25,7 +25,6 @@ from map_api.schemas.whats_here import WhatsHereResultSchema, WhatsHereSchema
 from map_api.services.selection import Selection
 from map_api.services.user_service import UserService
 from map_api.services.whats_here_service import WhatsHereService
-from map_api.utils.util import cors_preflight
 
 from .apihelper import Api as ApiHelper
 
@@ -41,8 +40,7 @@ whats_here_model = ApiHelper.convert_ma_schema_to_restx_model(
 )
 
 
-@cors_preflight('POST, OPTIONS')
-@API.route('', methods=['POST', 'OPTIONS'])
+@API.route('', methods=['POST'])
 class WhatsHere(Resource):
     """Features of the asked layers under a selection."""
 

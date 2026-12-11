@@ -1,8 +1,7 @@
 import { useMemo } from "react";
-import type { FeatureCollection } from "geojson";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useQueryClient } from "@tanstack/react-query";
-import { importedFeaturesKey } from "@/api/useImportedLayers";
+import { findImportedFeature } from "@/api/useImportedLayers";
 import {
   localFeatureRef,
   useLocalLayerFeatures,
@@ -84,9 +83,7 @@ export default function ResultInfoPopup({ map }: { map: MapLibreMap | null }) {
       [{ layerId: group.layerId, featureId: feature.key }],
       [layer],
       (layerId, featureId) =>
-        queryClient
-          .getQueryData<FeatureCollection>(importedFeaturesKey(layerId))
-          ?.features.find(({ id }) => String(id) === String(featureId)) ?? null,
+        findImportedFeature(queryClient, layerId, featureId),
     );
   }
 

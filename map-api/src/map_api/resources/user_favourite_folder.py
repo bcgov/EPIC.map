@@ -28,7 +28,6 @@ from map_api.schemas.user_favourite_folder import (
     UserFavouriteFolderRequestSchema, UserFavouriteFolderSchema, UserFavouriteFolderUpdateSchema)
 from map_api.services.user_favourite_folder_service import UserFavouriteFolderService
 from map_api.services.user_service import UserService
-from map_api.utils.util import cors_preflight
 
 from .apihelper import Api as ApiHelper
 
@@ -48,8 +47,7 @@ folder_update_model = ApiHelper.convert_ma_schema_to_restx_model(
 )
 
 
-@cors_preflight('GET, OPTIONS, POST')
-@API.route('', methods=['GET', 'POST', 'OPTIONS'])
+@API.route('', methods=['GET', 'POST'])
 class FavouriteFolders(Resource):
     """The folders the signed-in user has in their Favourites."""
 
@@ -85,8 +83,7 @@ class FavouriteFolders(Resource):
         return UserFavouriteFolderSchema().dump(folder), HTTPStatus.CREATED
 
 
-@cors_preflight('OPTIONS, PATCH, DELETE')
-@API.route('/<int:folder_id>', methods=['PATCH', 'DELETE', 'OPTIONS'])
+@API.route('/<int:folder_id>', methods=['PATCH', 'DELETE'])
 @API.doc(params={'folder_id': 'The folder identifier'})
 class FavouriteFolder(Resource):
     """One favourite folder."""

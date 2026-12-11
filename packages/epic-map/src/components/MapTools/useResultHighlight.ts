@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import type { FeatureCollection } from "geojson";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useQueryClient } from "@tanstack/react-query";
-import { importedFeaturesKey } from "@/api/useImportedLayers";
+import { findImportedFeature } from "@/api/useImportedLayers";
 import { localFeatureQuery } from "@/api/useLocalLayerFeatures";
 import { useWhatsHereApi } from "@/api/useWhatsHere";
 import { useLayers } from "@/components/Layers/LayersContext";
@@ -95,9 +94,7 @@ export const useResultHighlight = (
         .query(localFeatureQuery(api, objectName, featureKey))
         .then((detail) => frame(detail.bounds), () => {});
     } else if (kind === "imported") {
-      const feature = queryClient
-        .getQueryData<FeatureCollection>(importedFeaturesKey(layerId))
-        ?.features.find(({ id }) => String(id) === featureKey);
+      const feature = findImportedFeature(queryClient, layerId, featureKey);
       if (feature?.geometry) {
         showHighlight(map, { objectName: null, featureId: null, geometry: feature.geometry });
         frame(geoBounds([feature]));
