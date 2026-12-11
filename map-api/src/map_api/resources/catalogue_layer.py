@@ -29,7 +29,6 @@ from map_api.schemas.whats_here import FeatureBoundsSchema
 from map_api.services.bcgw_service import BcgwService
 from map_api.utils.click_epoch import is_superseded, note_click
 from map_api.utils.constant import BCGW_FEATURE_ID_PATTERN
-from map_api.utils.util import cors_preflight
 
 from .apihelper import Api as ApiHelper
 
@@ -59,8 +58,7 @@ feature_bounds_model = ApiHelper.convert_ma_schema_to_restx_model(
 )
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/<string:object_name>/nearest-feature', methods=['GET', 'OPTIONS'])
+@API.route('/<string:object_name>/nearest-feature', methods=['GET'])
 class NearestFeature(Resource):
     """Where to point the camera to actually see a layer."""
 
@@ -100,8 +98,7 @@ class NearestFeature(Resource):
         return NearestFeatureSchema().dump({'bounds': bounds}), HTTPStatus.OK
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/<string:object_name>/min-zoom', methods=['GET', 'OPTIONS'])
+@API.route('/<string:object_name>/min-zoom', methods=['GET'])
 class LayerMinZoom(Resource):
     """The zoom below which a layer is not worth drawing."""
 
@@ -137,8 +134,7 @@ class LayerMinZoom(Resource):
         )
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/<string:object_name>/features/<string:feature_id>/bounds', methods=['GET', 'OPTIONS'])
+@API.route('/<string:object_name>/features/<string:feature_id>/bounds', methods=['GET'])
 class FeatureBounds(Resource):
     """Bounds of one warehouse feature."""
 
@@ -165,8 +161,7 @@ class FeatureBounds(Resource):
         return FeatureBoundsSchema().dump({'bounds': bounds}), HTTPStatus.OK
 
 
-@cors_preflight('POST, OPTIONS')
-@API.route('/metadata', methods=['POST', 'OPTIONS'])
+@API.route('/metadata', methods=['POST'])
 class MetaDataBatch(Resource):
     """What every layer of one click has under it."""
 

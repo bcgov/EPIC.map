@@ -22,9 +22,11 @@ That are used to expose operational health information about the service, and me
 """
 
 import os
+from http import HTTPStatus
 
 from flask import Blueprint
 from flask_jwt_oidc.exceptions import AuthError
+from marshmallow import ValidationError
 
 from map_api.config import PRODUCTION_LIKE_ENVIRONMENTS
 
@@ -102,6 +104,15 @@ def handle_auth_error(error):
     """
     body = {'message': error.error.get('description'), 'code': error.error.get('code')}
     return body, error.status_code
+
+
+@API.errorhandler(ValidationError)
+def handle_validation_error(error):
+    """Return a schema failure as a 400, for the same reason as handle_auth_error."""
+    body = {'message': 'Invalid request', 'errors': error.messages, 'status': HTTPStatus.BAD_REQUEST.value}
+    # restx answers with e.data when it is set, and a ValidationError's data is the request.
+    error.data = body
+    return body, HTTPStatus.BAD_REQUEST
 
 
 API.add_namespace(USER_API)

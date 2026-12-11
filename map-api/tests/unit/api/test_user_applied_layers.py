@@ -221,6 +221,17 @@ def test_post_rejects_opacity_out_of_range(app, client, jwt, session, opacity):
     assert response.json['status'] == HTTPStatus.BAD_REQUEST.value
 
 
+def test_post_rejects_bad_input_when_exceptions_do_not_propagate(app, client, jwt, session, monkeypatch):
+    """Deployed pods do not propagate exceptions; restx must still answer 400, not 500."""
+    monkeypatch.setitem(app.config, 'PROPAGATE_EXCEPTIONS', False)
+
+    response = client.post(ENDPOINT, json=bcdc_layer_payload(opacity=101), headers=factory_auth_header(jwt))
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.json['message'] == 'Invalid request'
+    assert 'opacity' in response.json['errors']
+
+
 @pytest.mark.parametrize(
     'object_name',
     [

@@ -968,6 +968,24 @@ def test_metadata_survives_a_style_it_cannot_read(app):
         assert BcgwService.metadata(OBJECT_NAME, CLICK)['name'] is None
 
 
+def test_metadata_reads_the_style_again_after_a_timeout(app):
+    """A timeout is not remembered as a style with no labels."""
+    others, _calls = _answers(_schema(), _with_feature(), _with_feature())
+    styles = iter([requests.Timeout('openmaps is slow'), _style('NAME')])
+
+    def get(url, params=None, timeout=None, stream=None):
+        if params.get('request') != 'GetStyles':
+            return others(url, params, timeout, stream)
+        answer = next(styles)
+        if isinstance(answer, Exception):
+            raise answer
+        return _Response(answer)
+
+    with app.app_context(), patch('map_api.services.bcgw_service.SESSION.get', get):
+        assert BcgwService.metadata(OBJECT_NAME, CLICK)['name'] is None
+        assert BcgwService.metadata(OBJECT_NAME, CLICK)['name'] == 'Musqueam 2'
+
+
 def test_metadata_survives_a_style_too_big_to_carry(app):
     """Styles run to a quarter of a megabyte; one past the cap is not an outage."""
     get, _calls = _answers(

@@ -23,7 +23,6 @@ from map_api.schemas.project import (
     ProjectComponentSchema, ProjectFilterOptionsSchema, ProjectSchema, ProjectWorkSchema, to_feature_collection)
 from map_api.services.epic_track_service import TrackService
 from map_api.services.project_component_service import ProjectComponentService
-from map_api.utils.util import cors_preflight
 
 from .apihelper import Api as ApiHelper
 
@@ -41,8 +40,7 @@ component_model = ApiHelper.convert_ma_schema_to_restx_model(
 # all. The GeoJSON route above says 'Success' for the same reason.
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('', methods=['GET', 'OPTIONS'])
+@API.route('', methods=['GET'])
 class Projects(Resource):
     """Every project the map draws, as points."""
 
@@ -58,8 +56,7 @@ class Projects(Resource):
         return to_feature_collection(TrackService.open_projects()), HTTPStatus.OK
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/filter-options', methods=['GET', 'OPTIONS'])
+@API.route('/filter-options', methods=['GET'])
 class ProjectFilterOptions(Resource):
     """The code tables behind the map's Type and Region menus."""
 
@@ -75,8 +72,7 @@ class ProjectFilterOptions(Resource):
         return ProjectFilterOptionsSchema().dump(TrackService.filter_options()), HTTPStatus.OK
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/<int:project_id>', methods=['GET', 'OPTIONS'])
+@API.route('/<int:project_id>', methods=['GET'])
 class Project(Resource):
     """One open project, for its card."""
 
@@ -94,8 +90,7 @@ class Project(Resource):
         return ProjectSchema().dump(project), HTTPStatus.OK
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/<int:project_id>/works', methods=['GET', 'OPTIONS'])
+@API.route('/<int:project_id>/works', methods=['GET'])
 class ProjectWorks(Resource):
     """Every work on one open project, for its card."""
 
@@ -115,8 +110,7 @@ class ProjectWorks(Resource):
         return ProjectWorkSchema(many=True).dump(works), HTTPStatus.OK
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/<int:project_id>/components', methods=['GET', 'OPTIONS'])
+@API.route('/<int:project_id>/components', methods=['GET'])
 class ProjectComponents(Resource):
     """Every submitted component feature of one project, for its card."""
 

@@ -22,7 +22,6 @@ from map_api.auth import auth
 from map_api.exceptions import ResourceNotFoundError
 from map_api.schemas.user import CurrentUserSchema, UserSchema, UserUpdateSchema
 from map_api.services.user_service import UserService
-from map_api.utils.util import cors_preflight
 
 from .apihelper import Api as ApiHelper
 
@@ -42,8 +41,7 @@ current_user_model = ApiHelper.convert_ma_schema_to_restx_model(
 )
 
 
-@cors_preflight('GET, OPTIONS')
-@API.route('/me', methods=['GET', 'OPTIONS'])
+@API.route('/me', methods=['GET'])
 class CurrentUser(Resource):
     """The signed-in user."""
 
@@ -68,8 +66,7 @@ class CurrentUser(Resource):
         return CurrentUserSchema().dump(user), HTTPStatus.OK
 
 
-@cors_preflight('OPTIONS, PATCH, DELETE')
-@API.route('/<int:user_id>', methods=['PATCH', 'OPTIONS', 'DELETE'])
+@API.route('/<int:user_id>', methods=['PATCH', 'DELETE'])
 @API.doc(params={'user_id': 'The user identifier'})
 class User(Resource):
     """The signed-in user's own record."""
