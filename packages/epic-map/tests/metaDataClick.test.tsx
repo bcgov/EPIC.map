@@ -279,5 +279,9 @@ describe("the identify highlight", () => {
     view.rerender(<MetaDataControl />);
 
     expect(showHighlight).toHaveBeenCalledOnce();
+    expect(showHighlight).toHaveBeenCalledWith(
+      map,
+      expect.objectContaining({ featureId: "WHSE_TEST.A_LAYER.1" }),
+    );
   });
 });

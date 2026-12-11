@@ -252,12 +252,11 @@ The flow:
    `GET /users/me` - the call that provisions the user's record on the API side - before sending
    them on to the page they originally asked for.
 3. `useCurrentUser` (`src/hooks/useAuthorization.tsx`) holds that profile, including the
-   `permissions` the API reports. Gate UI on `useHasPermission([...])` rather than decoding the
-   token in the browser: the API reads permissions from a token it has already verified.
+   `permissions` the API reports. Gate UI on those rather than decoding the token in the
+   browser: the API reads permissions from a token it has already verified.
 
 The role model is still to be decided, so today the API reports every signed-in user as `User`
-regardless of what their token carries — `useHasPermission([Permission.USER])` is true for
-everyone. It is wired up so that gating UI on it now keeps working unchanged once real roles exist.
+regardless of what their token carries.
 
 A user who signs in successfully but has no access to EPIC.map gets the `Unauthorized` screen
 instead of the page - the API answers `GET /users/me` with a 403, and the guard renders that rather
