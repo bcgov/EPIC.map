@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isPendingId, nextPendingId } from "@/api/pendingIds";
 import { FAVOURITES_KEY } from "@/api/useFavouriteLayers";
+import { useOptimisticList } from "@/api/useOptimisticList";
 import { epicMapQueryKey } from "@/utils/queryKeys";
 import { useMapWidget } from "@/widget/MapWidgetContext";
 
@@ -29,7 +30,7 @@ export const DEFAULT_FOLDER_NAME = "Untitled folder";
 
 export const CREATE_FOLDER_ERROR = "Couldn’t create your folder. Try again.";
 
-const NO_FOLDERS: readonly FavouriteFolder[] = [];
+const folderName = (name: string) => name.trim() || DEFAULT_FOLDER_NAME;
 
 export const toFavouriteFolder = (
   row: FavouriteFolderResponse,
@@ -51,28 +52,20 @@ export const useFavouriteFolders = () => {
   // Why the last folder change was rolled back, until the next one succeeds.
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const readCache = useCallback(
-    () => queryClient.getQueryData<FavouriteFolder[]>(FOLDERS_KEY) ?? [],
-    [queryClient],
-  );
-
-  const writeCache = useCallback(
-    (next: FavouriteFolder[]) => {
-      queryClient.setQueryData(FOLDERS_KEY, next);
-    },
-    [queryClient],
-  );
-
-  const { data, isPending, error, refetch } = useQuery({
-    queryKey: FOLDERS_KEY,
-    queryFn: async ({ signal }) => {
-      const response = await api.get<FavouriteFolderResponse[]>(FOLDERS_PATH, {
-        signal,
-      });
-      return response.data.map(toFavouriteFolder);
-    },
-    retry: false,
-    staleTime: 5 * 60 * 1000,
+  const {
+    items: folders,
+    isPending,
+    error,
+    retry,
+    update,
+    begin,
+    rollback,
+    invalidate,
+  } = useOptimisticList<FavouriteFolder>(FOLDERS_KEY, async (signal) => {
+    const response = await api.get<FavouriteFolderResponse[]>(FOLDERS_PATH, {
+      signal,
+    });
+    return response.data.map(toFavouriteFolder);
   });
 
   const { mutateAsync: createMutate } = useMutation({
@@ -82,37 +75,25 @@ export const useFavouriteFolders = () => {
       });
       return response.data;
     },
-    onMutate: async ({ name, pendingId }) => {
-      await queryClient.cancelQueries({ queryKey: FOLDERS_KEY });
-      const previous = readCache();
-      // Prepended, matching where map-api puts it.
-      writeCache([
-        {
-          folderId: pendingId,
-          name: name.trim() || DEFAULT_FOLDER_NAME,
-          isCollapsed: false,
-        },
-        ...previous,
-      ]);
-      return { previous };
-    },
+    // Prepended, matching where map-api puts it.
+    onMutate: ({ name, pendingId }) =>
+      begin((list) => [
+        { folderId: pendingId, name: folderName(name), isCollapsed: false },
+        ...list,
+      ]),
     onSuccess: (row, { pendingId }) => {
       setSaveError(null);
-      writeCache(
-        readCache().map((folder) =>
-          folder.folderId === pendingId
-            ? toFavouriteFolder(row)
-            : folder,
+      update((list) =>
+        list.map((folder) =>
+          folder.folderId === pendingId ? toFavouriteFolder(row) : folder,
         ),
       );
     },
-    onError: (_error, _name, context) => {
-      if (context) writeCache(context.previous);
+    onError: (_error, _name, snapshot) => {
+      rollback(snapshot);
       setSaveError(CREATE_FOLDER_ERROR);
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: FOLDERS_KEY });
-    },
+    onSettled: invalidate,
   });
 
   const { mutate: updateMutate } = useMutation({
@@ -125,53 +106,41 @@ export const useFavouriteFolders = () => {
     }) => {
       await api.patch(`${FOLDERS_PATH}/${folderId}`, body);
     },
-    onMutate: async ({ folderId, body }) => {
-      await queryClient.cancelQueries({ queryKey: FOLDERS_KEY });
-      const previous = readCache();
-      writeCache(
-        previous.map((folder) =>
+    onMutate: ({ folderId, body }) =>
+      begin((list) =>
+        list.map((folder) =>
           folder.folderId === folderId
             ? {
                 ...folder,
-                ...(body.name !== undefined && {
-                  name: body.name.trim() || DEFAULT_FOLDER_NAME,
-                }),
+                ...(body.name !== undefined && { name: folderName(body.name) }),
                 ...(body.is_collapsed !== undefined && {
                   isCollapsed: body.is_collapsed,
                 }),
               }
             : folder,
         ),
-      );
-      return { previous };
-    },
+      ),
     onSuccess: () => setSaveError(null),
-    onError: (_error, _variables, context) => {
-      if (context) writeCache(context.previous);
+    onError: (_error, _variables, snapshot) => {
+      rollback(snapshot);
       setSaveError("Couldn’t save your folder change.");
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: FOLDERS_KEY });
-    },
+    onSettled: invalidate,
   });
 
   const { mutate: deleteMutate } = useMutation({
     mutationFn: async (folderId: number) => {
       await api.delete(`${FOLDERS_PATH}/${folderId}`);
     },
-    onMutate: async (folderId) => {
-      await queryClient.cancelQueries({ queryKey: FOLDERS_KEY });
-      const previous = readCache();
-      writeCache(previous.filter((folder) => folder.folderId !== folderId));
-      return { previous };
-    },
+    onMutate: (folderId) =>
+      begin((list) => list.filter((folder) => folder.folderId !== folderId)),
     onSuccess: () => setSaveError(null),
-    onError: (_error, _folderId, context) => {
-      if (context) writeCache(context.previous);
+    onError: (_error, _folderId, snapshot) => {
+      rollback(snapshot);
       setSaveError("Couldn’t ungroup your folder.");
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: FOLDERS_KEY });
+      invalidate();
       // The layers inside came back out to the top level.
       queryClient.invalidateQueries({ queryKey: FAVOURITES_KEY });
     },
@@ -220,10 +189,10 @@ export const useFavouriteFolders = () => {
   const clearSaveError = useCallback(() => setSaveError(null), []);
 
   return {
-    folders: data ?? NO_FOLDERS,
+    folders,
     isPending,
     error,
-    retry: refetch,
+    retry,
     createFolder,
     renameFolder,
     setFolderCollapsed,

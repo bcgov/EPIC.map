@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, waitFor } from "@testing-library/react";
+import { isPendingId } from "@/api/pendingIds";
 import { toAppliedLayer, useAppliedLayers } from "@/api/useAppliedLayers";
 import type { CatalogueLayer } from "@/api/useCatalogueSearch";
 import { epicMapQueryKey } from "@/utils/queryKeys";
@@ -69,10 +70,11 @@ describe("switching a layer on", () => {
     await waitFor(() =>
       expect(result.current.layers.at(-1)).toEqual({
         ...lakes,
-        appliedId: -1,
+        appliedId: expect.any(Number),
         opacity: 75,
       }),
     );
+    expect(isPendingId(result.current.layers[2].appliedId)).toBe(true);
     expect(result.current.pendingIds).toEqual(new Set([lakes.id]));
     expect(api.post).toHaveBeenCalledWith("/users/me/layers", {
       package_id: "pkg-3",

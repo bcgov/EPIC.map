@@ -180,6 +180,17 @@ describe("filing a favourite", () => {
     );
   });
 
+  it("refetches once the move settles", async () => {
+    api.patch.mockResolvedValue({ data: row(2, { folder_id: null }) });
+    const { result } = render();
+
+    act(() => {
+      result.current.moveFavourite(rivers.id, null);
+    });
+
+    await waitFor(() => expect(api.get).toHaveBeenCalledOnce());
+  });
+
   it("sends nothing for a move that changes nothing or has no row to address", async () => {
     const saving = { ...roads, favouriteId: -5 };
     const { result } = render([saving, rivers]);

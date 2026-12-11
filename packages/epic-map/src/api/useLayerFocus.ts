@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import axios from "axios";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { usePendingSet } from "@/api/usePendingSet";
 import type { MapExtent } from "@/types";
 import {
   effectiveMinZoom,
@@ -44,20 +45,9 @@ interface NearestFeatureResponse {
 export const useLayerFocus = () => {
   const { api } = useMapWidget();
 
-  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const { pendingIds, markPending } = usePendingSet();
 
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-
-  const markPending = useCallback((layerId: string, pending: boolean) => {
-    setPendingIds((current) => {
-      const next = new Set(current);
-      if (pending) next.add(layerId);
-      else next.delete(layerId);
-      return next;
-    });
-  }, []);
 
   const clearError = useCallback((layerId: string) => {
     setErrors((current) => {

@@ -127,6 +127,15 @@ describe("changing a folder", () => {
     expect(result.current.saveError).toBe("Couldn’t save your folder change.");
   });
 
+  it("refetches once a change settles", async () => {
+    api.patch.mockResolvedValue({});
+    const { result } = render();
+
+    act(() => result.current.renameFolder(7, "Fire"));
+
+    await waitFor(() => expect(api.get).toHaveBeenCalledOnce());
+  });
+
   it("collapses it at once and clears an earlier error once saved", async () => {
     api.patch
       .mockRejectedValueOnce(new Error("refused"))
