@@ -315,13 +315,19 @@ export default function SubmissionGroup({
           display: "flex",
           alignItems: "center",
           gap: "0.25rem",
-          padding: "0 0 0.5rem 1.5rem",
+          padding: "0 0 0.25rem 1.5rem",
         }}
       >
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography
             component="h5"
-            sx={{ ...LABEL_TEXT, fontWeight: 700, color: TEXT_COLOR }}
+            sx={{
+              ...LABEL_TEXT,
+              lineHeight: "1rem",
+              fontWeight: 700,
+              overflowWrap: "anywhere",
+              color: TEXT_COLOR,
+            }}
           >
             {title}
           </Typography>
