@@ -1,8 +1,6 @@
 gunicorn
 Flask>=3.0.0
 Flask-Migrate
-Flask-Mail
-Flask-Moment
 Flask-SQLAlchemy
 SQLAlchemy-Continuum
 flask-restx
