@@ -7,7 +7,7 @@ import type {
   WhatsHereRequest,
 } from "@/api/useWhatsHere";
 import type { ResultGroup, SelectedFeature } from "@/components/MapTools/SelectAreaContext";
-import { EAO_OBJECT_NAME, HOSTED_LAYERS, localLayerId } from "@/utils/localLayers";
+import { shownHostedLayers } from "@/utils/localLayers";
 
 export interface SearchedLayer {
   kind: WhatsHereKind;
@@ -41,19 +41,13 @@ export const searchedLayers = ({
       objectName: layer.objectName,
       name: layer.name,
     })),
-  ...HOSTED_LAYERS.filter(({ objectName }) => objectName !== EAO_OBJECT_NAME)
-    .map(({ objectName }) => ({
-      objectName,
-      layerId: localLayerId(objectName),
-    }))
-    .filter(({ layerId }) => visibleIds.has(layerId))
-    .map(({ objectName, layerId }) => ({
-      kind: "hosted" as const,
-      layer: objectName,
-      layerId,
-      objectName,
-      name: favourites.find(({ id }) => id === layerId)?.name ?? objectName,
-    })),
+  ...shownHostedLayers(favourites, visibleIds).map(({ spec, layerId, name }) => ({
+    kind: "hosted" as const,
+    layer: spec.objectName,
+    layerId,
+    objectName: spec.objectName,
+    name,
+  })),
   ...importedLayers
     .filter(({ id }) => importedShownIds.has(id))
     .map(({ id, name }) => ({

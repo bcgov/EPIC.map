@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Feature, FeatureCollection } from "geojson";
+import type { Feature } from "geojson";
 import type { MapMouseEvent } from "maplibre-gl";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AppliedLayer } from "@/api/useAppliedLayers";
-import { importedFeaturesKey } from "@/api/useImportedLayers";
+import { findImportedFeature } from "@/api/useImportedLayers";
 import {
   localFeatureRef,
   useLocalLayerFeatures,
@@ -51,12 +51,7 @@ import {
   FOCUS_PADDING_PX,
   METADATA_TOLERANCE_PX,
 } from "@/utils/config";
-import {
-  EAO_OBJECT_NAME,
-  HOSTED_LAYERS,
-  localLayerId,
-  type HostedLayerSpec,
-} from "@/utils/localLayers";
+import { shownHostedLayers, type HostedLayerSpec } from "@/utils/localLayers";
 
 const POPUP_WIDTH_PX = 320;
 
@@ -113,19 +108,14 @@ export default function MetaDataControl() {
   importedRef.current = { importedLayers, importedShownIds };
 
   /** The hosted layers on the map, named as their favourite row names them. */
+  // Leaves out EAO footprints: a click on one opens its project card instead.
   const hostedShown = useMemo(
     () =>
-      HOSTED_LAYERS.filter(
-        // EAO footprints answer a click by opening their project, which
-        // ProjectsControl does. Identifying them as a layer as well would put
-        // a popup beside the card. Lift this when the components are drawn and
-        // localRows can describe them.
-        (spec) => spec.objectName !== EAO_OBJECT_NAME,
-      ).map((spec) => {
-        const id = localLayerId(spec.objectName);
-        const favourite = favourites.find((entry) => entry.id === id);
-        return { spec, layerId: id, layerName: favourite?.name ?? "" };
-      }).filter(({ layerId, layerName }) => layerName && visibleIds.has(layerId)),
+      shownHostedLayers(favourites, visibleIds).map(({ spec, layerId, name }) => ({
+        spec,
+        layerId,
+        layerName: name,
+      })),
     [favourites, visibleIds],
   );
 
@@ -197,14 +187,9 @@ export default function MetaDataControl() {
                 : [];
             })
         : [];
-      const findFeature = (
-        layerId: string,
-        featureId: ImportedHit["featureId"],
-      ) =>
-        queryClient
-          .getQueryData<FeatureCollection>(importedFeaturesKey(layerId))
-          ?.features.find((feature) => feature.id === featureId) ?? null;
-      const imported = importedRows(hits, shownImported, findFeature);
+      const imported = importedRows(hits, shownImported, (layerId, featureId) =>
+        findImportedFeature(queryClient, layerId, featureId),
+      );
 
       /*
       Hosted layers are asked of the map rather than of map-api: their tiles are
