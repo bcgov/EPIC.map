@@ -273,6 +273,11 @@ class _Config():  # pylint: disable=too-few-public-methods
     # Serves the hosted PIP layer: favourite, tiles, records and What's here.
     SHOW_PIP_LAYER = (os.getenv('SHOW_PIP_LAYER') or '').strip().lower() == 'true'
 
+    # Limits access-controlled hosted layers to RESTRICTED_LAYER_USERS.
+    RESTRICT_LAYER_ACCESS = (os.getenv('RESTRICT_LAYER_ACCESS') or '').strip().lower() == 'true'
+    # Token usernames, <guid>@idir. Stands in for ADAM until it can be read.
+    RESTRICTED_LAYER_USERS = parse_csv(os.getenv('RESTRICTED_LAYER_USERS'))
+
 
 class DevConfig(_Config):  # pylint: disable=too-few-public-methods
     """Dev Config."""
@@ -316,6 +321,8 @@ class TestConfig(_Config):  # pylint: disable=too-few-public-methods
     ALLOWED_CLIENT_IDS = list(TEST_ALLOWED_CLIENT_IDS)
     ALLOWED_APP_GROUPS = ['TRACK']
     SHOW_PIP_LAYER = True
+    RESTRICT_LAYER_ACCESS = False
+    RESTRICTED_LAYER_USERS = []
 
     JWT_OIDC_TEST_MODE = True
     # JWT_OIDC_ISSUER = _get_config('JWT_OIDC_TEST_ISSUER')

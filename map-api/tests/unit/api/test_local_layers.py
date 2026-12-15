@@ -24,7 +24,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tests.utilities.factory_utils import factory_auth_header
+from tests.utilities.factory_utils import SECOND_AUTH_GUID, TEST_AUTH_GUID, factory_auth_header, restrict_layers
 
 
 OBJECT_NAME = 'WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP'
@@ -379,3 +379,69 @@ def test_a_hidden_layer_is_not_found(app, client, jwt, session, monkeypatch, end
 
     assert response.status_code == HTTPStatus.NOT_FOUND
     read.assert_not_called()
+
+
+@pytest.mark.parametrize('allowed', [(), (SECOND_AUTH_GUID,)])
+@pytest.mark.parametrize(
+    'endpoint, service',
+    [
+        (TILE_ENDPOINT, TILE_SERVICE),
+        (STYLE_ENDPOINT, STYLE_SERVICE),
+        (INFO_ENDPOINT, INFO_SERVICE),
+        (FEATURE_ENDPOINT, FEATURE_SERVICE),
+    ],
+)
+def test_a_restricted_layer_is_not_found_for_other_users(
+        app, client, jwt, session, monkeypatch, endpoint, service, allowed):
+    """Nothing is read, whether the list is empty or names someone else."""
+    restrict_layers(app, monkeypatch, *allowed)
+
+    with patch(service) as read:
+        response = client.get(endpoint, headers=factory_auth_header(jwt))
+
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    read.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'endpoint, service, answer',
+    [
+        (TILE_ENDPOINT, TILE_SERVICE, A_TILE),
+        (STYLE_ENDPOINT, STYLE_SERVICE, A_STYLE),
+        (INFO_ENDPOINT, INFO_SERVICE, None),
+        (FEATURE_ENDPOINT, FEATURE_SERVICE, A_FEATURE),
+    ],
+)
+def test_a_restricted_layer_is_served_to_a_listed_user(
+        app, client, jwt, session, monkeypatch, endpoint, service, answer):
+    """The list lets its own users through."""
+    restrict_layers(app, monkeypatch, TEST_AUTH_GUID)
+
+    with patch(service, return_value=answer):
+        response = client.get(endpoint, headers=factory_auth_header(jwt))
+
+    assert response.status_code == HTTPStatus.OK
+
+
+@pytest.mark.parametrize('tile', [A_TILE, b''])
+def test_a_restricted_tile_is_not_stored_by_the_browser(app, client, jwt, session, monkeypatch, tile):
+    """A stored tile would outlive the user's access."""
+    restrict_layers(app, monkeypatch, TEST_AUTH_GUID)
+
+    with patch(TILE_SERVICE, return_value=tile):
+        response = client.get(TILE_ENDPOINT, headers=factory_auth_header(jwt))
+
+    assert 'no-store' in response.headers['Cache-Control']
+
+
+def test_an_open_layer_ignores_the_list(app, client, jwt, session, monkeypatch):
+    """The EAO footprints are drawn for everyone, and stay cacheable."""
+    restrict_layers(app, monkeypatch)
+
+    with patch(TILE_SERVICE, return_value=A_TILE):
+        response = client.get(
+            f'/api/local/layers/{EAO_OBJECT_NAME}/tiles/9/74/165', headers=factory_auth_header(jwt)
+        )
+
+    assert response.status_code == HTTPStatus.OK
+    assert 'no-store' not in response.headers['Cache-Control']

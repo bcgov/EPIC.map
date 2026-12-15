@@ -24,7 +24,7 @@ from map_api.exceptions import BadRequestError, ResourceNotFoundError
 from map_api.schemas.catalogue_layer import ObjectNameSchema
 from map_api.schemas.local_layer import (
     FeatureKeySchema, LocalLayerFeatureSchema, LocalLayerInfoSchema, LocalLayerStyleSchema, TileAddressSchema)
-from map_api.services.local_layer_service import LocalLayerService
+from map_api.services.local_layer_service import LocalLayerService, is_access_checked
 from map_api.utils.constant import LOCAL_TILE_CACHE_SECONDS
 
 from .apihelper import Api as ApiHelper
@@ -135,10 +135,12 @@ class LocalLayerTile(Resource):
         # The rows change when someone reloads the extract, so rarely. Set
         # here because the app default is no-store, which would refetch every
         # tile on every pan; empty ones too, as they are most of the grid.
-        # Private because the response is authenticated.
-        response.headers['Cache-Control'] = (
-            f'private, max-age={LOCAL_TILE_CACHE_SECONDS}'
-        )
+        # Private because the response is authenticated. A restricted layer
+        # keeps no-store, so nothing outlives the user's access.
+        if not is_access_checked(object_name):
+            response.headers['Cache-Control'] = (
+                f'private, max-age={LOCAL_TILE_CACHE_SECONDS}'
+            )
         return response
 
 
