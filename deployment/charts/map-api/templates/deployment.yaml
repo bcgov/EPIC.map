@@ -126,6 +126,10 @@ spec:
             # Written by the map-redis chart: REDIS_URL.
             - secretRef:
                 name: {{ .Values.redis.secret }}
+            # Created in the namespace, not by this chart: BCGW_DB_*. Only needed with bcgw.liveLayers.
+            - secretRef:
+                name: {{ .Values.bcgw.secret }}
+                optional: true
           ports:
             - containerPort: 8080
               protocol: TCP

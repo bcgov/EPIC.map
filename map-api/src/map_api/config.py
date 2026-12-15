@@ -278,6 +278,15 @@ class _Config():  # pylint: disable=too-few-public-methods
     # Token usernames, <guid>@idir. Stands in for ADAM until it can be read.
     RESTRICTED_LAYER_USERS = parse_csv(os.getenv('RESTRICTED_LAYER_USERS'))
 
+    # Hosted layers read from BCGW Oracle instead of our copy, by object name.
+    LIVE_BCGW_LAYERS = parse_csv(os.getenv('LIVE_BCGW_LAYERS'))
+    # The read-only proxy account they are read with.
+    BCGW_DB_HOST = os.getenv('BCGW_DB_HOST', '')
+    BCGW_DB_PORT = os.getenv('BCGW_DB_PORT') or '1521'
+    BCGW_DB_SERVICE = os.getenv('BCGW_DB_SERVICE', '')
+    BCGW_DB_USERNAME = os.getenv('BCGW_DB_USERNAME', '')
+    BCGW_DB_PASSWORD = os.getenv('BCGW_DB_PASSWORD', '')
+
 
 class DevConfig(_Config):  # pylint: disable=too-few-public-methods
     """Dev Config."""
@@ -323,6 +332,10 @@ class TestConfig(_Config):  # pylint: disable=too-few-public-methods
     SHOW_PIP_LAYER = True
     RESTRICT_LAYER_ACCESS = False
     RESTRICTED_LAYER_USERS = []
+    LIVE_BCGW_LAYERS = []
+    # Blank, so no test can reach the warehouse.
+    BCGW_DB_HOST = ''
+    BCGW_DB_PASSWORD = ''
 
     JWT_OIDC_TEST_MODE = True
     # JWT_OIDC_ISSUER = _get_config('JWT_OIDC_TEST_ISSUER')

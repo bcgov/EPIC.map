@@ -21,6 +21,7 @@ construction, where a vector tile is drawn by the client - which is why the
 .lyrx has to be translated, and why the style travels with the data.
 """
 
+import math
 from typing import NamedTuple, Optional
 
 from flask import current_app
@@ -28,6 +29,9 @@ from sqlalchemy import text
 
 from map_api.models.db import db
 from map_api.services.layer_access_service import LayerAccessService
+from map_api.utils.constant import BC_EXTENT, LIVE_EXTENT_MARGIN_DEGREES, LIVE_OUTLINE_SIMPLIFY_METRES
+
+from .live import BCGW_SRID, PipReader
 
 
 class LocalLayer(NamedTuple):
@@ -54,6 +58,8 @@ class LocalLayer(NamedTuple):
     name_column: Optional[str] = None
     # Whether its custodian limits who may see it. Enforced under RESTRICT_LAYER_ACCESS.
     access_controlled: bool = False
+    # Set by layer_for where this environment reads the layer from the BCGW.
+    live_reader: Optional[type] = None
 
 
 PIP_OBJECT_NAME = 'WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP'
@@ -129,6 +135,9 @@ LOCAL_LAYERS = {
 
 EAO_OBJECT_NAME = 'EAO.PROJECT_DATA'
 
+# Layers that can be read from the BCGW instead of our copy, under LIVE_BCGW_LAYERS.
+LIVE_READERS = {PIP_OBJECT_NAME: PipReader}
+
 # What every hosted table's geometry is stored in.
 HOSTED_SRID = 3857
 
@@ -150,6 +159,20 @@ def is_hidden(object_name: str) -> bool:
     return is_access_checked(object_name) and not LayerAccessService.may_view(object_name)
 
 
+def is_live(object_name: str) -> bool:
+    """Whether this layer is read from the BCGW in this environment."""
+    return object_name in (current_app.config.get('LIVE_BCGW_LAYERS') or [])
+
+
+def validate_live_layers(config) -> None:
+    """Refuse to start with a live layer that cannot be read, or that anyone could read."""
+    for object_name in config.get('LIVE_BCGW_LAYERS') or []:
+        if object_name not in LIVE_READERS:
+            raise ValueError(f'LIVE_BCGW_LAYERS names {object_name}, which cannot be read live.')
+        if LOCAL_LAYERS[object_name].access_controlled and not config.get('RESTRICT_LAYER_ACCESS'):
+            raise ValueError(f'{object_name} cannot be read live unless RESTRICT_LAYER_ACCESS is on.')
+
+
 # Integer units per tile side. 4096 is what every renderer assumes.
 MVT_EXTENT = 4096
 
@@ -168,6 +191,20 @@ GENERALIZED_BELOW_ZOOM = 9
 MAX_TILE_ZOOM = 12
 
 
+def _is_near_bc(z: int, x: int, y: int) -> bool:
+    """Whether a tile could hold anything, so the rest of the world is not asked for."""
+    side = 2 ** z
+    west, east = (column / side * 360 - 180 for column in (x, x + 1))
+    north, south = (
+        math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * row / side)))) for row in (y, y + 1)
+    )
+    margin = LIVE_EXTENT_MARGIN_DEGREES
+    return (
+        west <= BC_EXTENT[2] + margin and east >= BC_EXTENT[0] - margin and
+        south <= BC_EXTENT[3] + margin and north >= BC_EXTENT[1] - margin
+    )
+
+
 class LocalLayerService:
     """Reads vector tiles and styles out of the cache schema."""
 
@@ -176,7 +213,10 @@ class LocalLayerService:
         """Return the layer registered under `object_name`, or None if unknown or hidden."""
         if is_hidden(object_name):
             return None
-        return LOCAL_LAYERS.get(object_name)
+        layer = LOCAL_LAYERS.get(object_name)
+        if layer and is_live(object_name):
+            return layer._replace(live_reader=LIVE_READERS[object_name])
+        return layer
 
     @classmethod
     def tile(cls, layer: LocalLayer, z: int, x: int, y: int) -> bytes:
@@ -184,6 +224,9 @@ class LocalLayerService:
 
         Empty when the tile holds no features, which is most of the world.
         """
+        if layer.live_reader:
+            return cls._live_tile(layer, z, x, y)
+
         # Coalesced, not switched: there is nothing useful to simplify a point
         # to, so a mixed layer's geom_generalized is null and swapping the
         # column wholesale would draw no points at all.
@@ -191,6 +234,42 @@ class LocalLayerService:
             'coalesce(a.geom_generalized, a.geom)'
             if z < GENERALIZED_BELOW_ZOOM else 'a.geom'
         )
+        return cls._encode(layer, layer.table, geometry, {'z': z, 'x': x, 'y': y})
+
+    @classmethod
+    def _live_tile(cls, layer: LocalLayer, z: int, x: int, y: int) -> bytes:
+        """Build a tile from the BCGW. Nothing below the zoom that needs a simplified copy."""
+        if z < GENERALIZED_BELOW_ZOOM or not _is_near_bc(z, x, y):
+            return b''
+
+        address = {'z': z, 'x': x, 'y': y}
+        # Segmentized because a straight tile edge is a curve in Albers.
+        box = db.session.execute(
+            text(f"""
+                SELECT ST_XMin(env) AS xmin, ST_YMin(env) AS ymin, ST_XMax(env) AS xmax, ST_YMax(env) AS ymax
+                FROM (
+                    SELECT ST_Transform(ST_Segmentize(tile, ST_Perimeter(tile) / 32), {BCGW_SRID}) AS env
+                    FROM ST_TileEnvelope(:z, :x, :y, margin => :margin) AS tile
+                ) AS projected
+            """),
+            {**address, 'margin': MVT_BUFFER / MVT_EXTENT},
+        ).mappings().one()
+
+        areas = layer.live_reader.areas_in_box(**box)
+        if not areas:
+            return b''
+
+        columns = ', '.join(layer.properties)
+        source = f"""(
+            SELECT ST_Transform(ST_GeomFromWKB(shape, {BCGW_SRID}), {HOSTED_SRID}) AS geom, {columns}
+            FROM unnest(:shape, {', '.join(f':{name}' for name in layer.properties)}) AS r (shape, {columns})
+        )"""
+        arrays = {name: [area[name] for area in areas] for name in ('shape', *layer.properties)}
+        return cls._encode(layer, source, 'a.geom', {**address, **arrays})
+
+    @staticmethod
+    def _encode(layer: LocalLayer, source: str, geometry: str, params: dict) -> bytes:
+        """Encode the rows of `source`, SQL of ours, as one tile."""
         properties = ', '.join(f'a.{name}' for name in layer.properties)
 
         # Interpolated from LOCAL_LAYERS above, never the request. The tile
@@ -203,7 +282,7 @@ class LocalLayerService:
                 SELECT ST_AsMVTGeom({geometry}, bounds.env,
                                     {MVT_EXTENT}, {MVT_BUFFER}, true) AS geom,
                        {properties}
-                FROM {layer.table} a, bounds
+                FROM {source} a, bounds
                 -- The full geometry even when the simplified copy is
                 -- encoded: simplification never expands an envelope, and this
                 -- is the column the GiST index is on.
@@ -215,7 +294,7 @@ class LocalLayerService:
         """)
 
         result = db.session.execute(
-            statement, {'z': z, 'x': x, 'y': y, 'mvt_layer': layer.mvt_layer}
+            statement, {**params, 'mvt_layer': layer.mvt_layer}
         ).scalar()
 
         # psycopg2 hands back a memoryview, which Flask will not serialise.
@@ -228,6 +307,9 @@ class LocalLayerService:
         The tile carries only the style's fields plus this key, so this is how
         the panel gets from a boundary to the nation's contacts.
         """
+        if layer.live_reader:
+            return cls._live_feature(layer, feature_key)
+
         columns = ', '.join(layer.detail_columns)
 
         # The extent in degrees, which is what the client points the camera
@@ -258,9 +340,30 @@ class LocalLayerService:
 
         return dict(row) if row else None
 
+    @staticmethod
+    def _live_feature(layer: LocalLayer, feature_key: str) -> Optional[dict]:
+        """Return one BCGW record, measured here. Only its shape is sent to Postgres."""
+        record = layer.live_reader.record(feature_key)
+        if record is None:
+            return None
+
+        measured = db.session.execute(
+            text(f"""
+                SELECT ST_Area(CAST(geom AS geography)) AS feature_area_sqm,
+                       ST_Perimeter(CAST(geom AS geography)) AS feature_length_m,
+                       ARRAY[ST_XMin(geom), ST_YMin(geom), ST_XMax(geom), ST_YMax(geom)] AS bounds
+                FROM (SELECT ST_Transform(ST_GeomFromWKB(:shape, {BCGW_SRID}), 4326) AS geom) AS feature
+            """),
+            {'shape': record.pop('shape')},
+        ).mappings().one()
+        return {**record, **measured}
+
     @classmethod
     def intersecting(cls, layer: 'LocalLayer', selection, limit: int) -> tuple:
         """Return (features, matched) touching the selected features."""
+        if layer.live_reader:
+            return cls._live_intersecting(layer, selection, limit)
+
         # Interpolated from the registry; the ids are bound.
         statement = text(f"""
             WITH picked AS ({selection.geometries(HOSTED_SRID)})
@@ -282,6 +385,24 @@ class LocalLayerService:
         return features, rows[0]['matched'] if rows else 0
 
     @staticmethod
+    def _live_intersecting(layer: LocalLayer, selection, limit: int) -> tuple:
+        # Oracle wants valid, flat, counterclockwise shapes.
+        outline = db.session.execute(
+            text(f"""
+                WITH picked AS ({selection.geometries(BCGW_SRID)})
+                SELECT ST_AsText(ST_ForcePolygonCCW(ST_Union(ST_MakeValid(
+                    ST_SimplifyPreserveTopology(ST_Force2D(geom), :tolerance)))), 2)
+                FROM picked
+            """),
+            {**selection.params, 'tolerance': LIVE_OUTLINE_SIMPLIFY_METRES},
+        ).scalar()
+        if outline is None:
+            return [], 0
+
+        found = layer.live_reader.touching(outline)
+        return [{**area, 'properties': []} for area in found[:limit]], len(found)
+
+    @staticmethod
     def selection_outline(selection, tolerance: float) -> Optional[str]:
         """Return the selected features as WKT in degrees, simplified by `tolerance` metres."""
         return db.session.execute(
@@ -298,6 +419,9 @@ class LocalLayerService:
     @staticmethod
     def last_updated(object_name: str):
         """Return the served delivery's own date, or None."""
+        if is_live(object_name):
+            return LIVE_READERS[object_name].last_updated()
+
         # Same digest, same date, so a later skip can date an older load.
         return db.session.execute(
             text("""
@@ -340,11 +464,14 @@ class LocalLayerService:
 
         style, manifest = row
         style = style or {}
+        min_zoom = (style.get('source') or {}).get('minZoom')
+        if is_live(object_name):
+            min_zoom = max(min_zoom or 0, GENERALIZED_BELOW_ZOOM)
         # Snake case: the schema renames the keys for the wire, and camelCase
         # here would have marshmallow drop the fields.
         return {
             'source': {
-                'min_zoom': (style.get('source') or {}).get('minZoom'),
+                'min_zoom': min_zoom,
                 # Ours, not the style document's.
                 'max_zoom': MAX_TILE_ZOOM,
             },

@@ -355,3 +355,19 @@ BCGW_BOUNDS_BYTE_LIMIT = 2 * 1024 * 1024
 
 # A WFS feature id: the object name, a dot, a number.
 BCGW_FEATURE_ID_PATTERN = r'^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*\.[0-9]+$'
+
+# The proxy account's Oracle connections, per pod: the number BCGW was asked for.
+BCGW_DB_MAX_CONNECTIONS = 3
+
+# How long a request waits for one of them, and for one round trip on it.
+BCGW_DB_WAIT_MS = 5_000
+BCGW_DB_CALL_TIMEOUT_MS = 8_000
+
+BCGW_DB_CONNECT_TIMEOUT_SECONDS = 5
+BCGW_DB_IDLE_SECONDS = 300
+
+# Simplification of a selection before it is sent to Oracle, in metres.
+LIVE_OUTLINE_SIMPLIFY_METRES = 10
+
+# Degrees around BC_EXTENT beyond which a live tile is empty without asking.
+LIVE_EXTENT_MARGIN_DEGREES = 5

@@ -1,0 +1,262 @@
+"""Tests for hosted layers read from the BCGW: stubbed Oracle rows, real PostGIS."""
+from datetime import datetime
+from http import HTTPStatus
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy import text
+
+from map_api.exceptions import ServiceUnavailableError
+from map_api.models.db import db
+from map_api.schemas.local_layer import LocalLayerFeatureSchema
+from map_api.services.local_layer_service import (
+    LOCAL_LAYERS, PIP_OBJECT_NAME, LocalLayerService, _is_near_bc, validate_live_layers)
+from map_api.services.local_layer_service.live import PipReader
+from map_api.services.selection import Selection
+from tests.utilities.factory_utils import TEST_AUTH_GUID, factory_auth_header, restrict_layers
+
+
+GUID = '44AD0BF7899D42CDBFC9597FA963A1CE'
+ROWS = 'map_api.services.local_layer_service.live.ProxyService.rows'
+ENDPOINT = f'/api/local/layers/{PIP_OBJECT_NAME}'
+
+# The z9 tile over -123, 49, and a square inside it.
+TILE = (9, 81, 175)
+A_SQUARE = 'POLYGON((-123 49, -123 49.1, -122.9 49.1, -122.9 49, -123 49))'
+
+PRIVATE_COLUMNS = (
+    'contact_email_address', 'contact_fax_number', 'contact_title', 'public_contact_comment',
+    'private_contact_comment', 'contact_metadata', 'contact_additional_information',
+)
+
+
+@pytest.fixture()
+def live(app, monkeypatch):
+    """Read PIP live, as a user allowed to see it."""
+    restrict_layers(app, monkeypatch, TEST_AUTH_GUID)
+    monkeypatch.setitem(app.config, 'LIVE_BCGW_LAYERS', [PIP_OBJECT_NAME])
+
+
+def live_pip():
+    """Return the layer as layer_for gives it in a live environment."""
+    return LOCAL_LAYERS[PIP_OBJECT_NAME]._replace(live_reader=PipReader)
+
+
+def albers_wkb(wkt=A_SQUARE):
+    """Return a shape as Oracle would send it."""
+    return bytes(db.session.execute(
+        text('SELECT ST_AsBinary(ST_Transform(ST_GeomFromText(:wkt, 4326), 3005))'), {'wkt': wkt}
+    ).scalar())
+
+
+def contact_row(**overrides):
+    """Return one row of the table: an area, repeated for one of its contacts."""
+    return {
+        **{column: None for column in (*PipReader.AREA_COLUMNS, *PipReader.CONTACT_COLUMNS.values())},
+        'cnsltn_area_guid': GUID,
+        'cnsltn_area_name': 'Taku River Tlingit First Nation',
+        'cnsltn_area_update_date': datetime(2026, 9, 29),
+        **overrides,
+    }
+
+
+@pytest.mark.parametrize('sql', [
+    PipReader.AREAS_IN_BOX, PipReader.CONTACTS, PipReader.SHAPE, PipReader.TOUCHING, PipReader.LAST_UPDATED,
+])
+def test_no_query_asks_for_a_private_column(sql):
+    """Named columns only, so nothing arrives that is not shown."""
+    assert '*' not in sql.replace('count(*)', '')
+    assert not [column for column in PRIVATE_COLUMNS if column in sql]
+
+
+def test_an_area_s_rows_fold_into_one_record_of_contacts():
+    """One area, one entry per contact, in the shape the ingest stores."""
+    contacts = [
+        contact_row(contact_guid='C1', contact_organization_name='Band office'),
+        contact_row(contact_guid='C2', contact_organization_name='Lands office'),
+    ]
+    with patch(ROWS, side_effect=[contacts, [{'shape': b'wkb'}]]):
+        record = PipReader.record(GUID)
+
+    assert record['contact_count'] == 2
+    assert [contact['contactGuid'] for contact in record['contacts']] == ['C1', 'C2']
+    assert record['shape'] == b'wkb'
+
+
+def test_an_unknown_area_is_none():
+    """And its shape is not asked for."""
+    with patch(ROWS, return_value=[]) as rows:
+        assert PipReader.record(GUID) is None
+
+    rows.assert_called_once()
+
+
+@pytest.mark.parametrize('config, message', [
+    ({'LIVE_BCGW_LAYERS': ['WHSE_FAKE.TYPO'], 'RESTRICT_LAYER_ACCESS': True}, 'cannot be read live'),
+    ({'LIVE_BCGW_LAYERS': [PIP_OBJECT_NAME], 'RESTRICT_LAYER_ACCESS': False}, 'RESTRICT_LAYER_ACCESS'),
+])
+def test_a_bad_live_layer_stops_start_up(config, message):
+    """A typo, or a restricted layer with nothing restricting it."""
+    with pytest.raises(ValueError, match=message):
+        validate_live_layers(config)
+
+
+@pytest.mark.parametrize('config', [
+    {}, {'LIVE_BCGW_LAYERS': []}, {'LIVE_BCGW_LAYERS': [PIP_OBJECT_NAME], 'RESTRICT_LAYER_ACCESS': True},
+])
+def test_a_good_live_setting_starts(config):
+    """Nothing live, or PIP with the access check on."""
+    validate_live_layers(config)
+
+
+@pytest.mark.parametrize('tile, near', [
+    (TILE, True),
+    ((9, 60, 150), True),       # Haida Gwaii side
+    ((9, 256, 170), False),     # London
+    ((9, 81, 330), False),      # south Pacific
+])
+def test_only_tiles_near_bc_are_worth_asking_for(tile, near):
+    """The grid covers the world; the warehouse covers BC."""
+    assert _is_near_bc(*tile) is near
+
+
+def test_a_live_tile_holds_the_areas_oracle_returned(app, session):
+    """Projected, encoded, and carrying what the style matches on."""
+    area = {'cnsltn_area_guid': GUID, 'cnsltn_area_name': 'Taku River Tlingit First Nation',
+            'contact_count': 2, 'shape': albers_wkb()}
+    with patch(ROWS, return_value=[area]) as rows:
+        tile = LocalLayerService.tile(live_pip(), *TILE)
+
+    assert b'Taku River Tlingit First Nation' in tile
+    assert GUID.encode() in tile
+    box = rows.call_args.kwargs
+    assert box['xmax'] - box['xmin'] == pytest.approx(52_000, rel=0.1)
+
+
+def test_a_live_tile_matches_the_hosted_one(app, session):
+    """The same area from either source draws the same."""
+    db.session.execute(
+        text("""
+            INSERT INTO cache.pip_consultation_areas (
+                cnsltn_area_guid, cnsltn_area_name, contact_count, contacts, geom
+            ) VALUES (
+                :guid, 'A Nation', 2, '[]',
+                ST_Multi(ST_Transform(ST_GeomFromWKB(:shape, 3005), 3857))
+            )
+        """),
+        {'guid': GUID, 'shape': albers_wkb()},
+    )
+    area = {'cnsltn_area_guid': GUID, 'cnsltn_area_name': 'A Nation', 'contact_count': 2, 'shape': albers_wkb()}
+
+    with patch(ROWS, return_value=[area]):
+        live_tile = LocalLayerService.tile(live_pip(), *TILE)
+
+    assert live_tile == LocalLayerService.tile(LOCAL_LAYERS[PIP_OBJECT_NAME], *TILE)
+
+
+@pytest.mark.parametrize('tile', [(8, 40, 87), (9, 256, 170)])
+def test_a_live_tile_too_far_out_or_away_is_empty_unasked(app, session, tile):
+    """Below zoom 9 there is no simplified copy to draw."""
+    with patch(ROWS) as rows:
+        assert LocalLayerService.tile(live_pip(), *tile) == b''
+
+    rows.assert_not_called()
+
+
+def test_a_live_record_is_measured_and_fits_the_schema(app, session):
+    """Area, perimeter and bounds are ours; the shape itself is not served."""
+    with patch(ROWS, side_effect=[[contact_row(contact_guid='C1')], [{'shape': albers_wkb()}]]):
+        feature = LocalLayerService.feature(live_pip(), GUID)
+
+    served = LocalLayerFeatureSchema().dump(feature)
+    assert 'shape' not in feature
+    # PostGIS itself moves a point about half a metre going to Albers and back.
+    assert served['bounds'] == pytest.approx([-123, 49, -122.9, 49.1], abs=1e-4)
+    assert served['areaSquareMetres'] == pytest.approx(81_300_000, rel=0.01)
+    assert served['updatedDate'] == '2026-09-29'
+    assert served['contactCount'] == 1
+
+
+def insert_footprint(feature_id, wkt):
+    """Store one EAO footprint to select."""
+    db.session.execute(
+        text("""
+            INSERT INTO cache.eao_project_data (
+                feature_id, source_layer, style_category, is_amendment, is_footprint,
+                track_id, project_name, label, geom
+            ) VALUES (
+                :feature_id, 'polygon', 'footprint', false, true, 205, 'A project', 'A label',
+                ST_Transform(ST_GeomFromText(:wkt, 4326), 3857)
+            )
+        """),
+        {'feature_id': feature_id, 'wkt': wkt},
+    )
+
+
+def test_a_live_search_sends_one_outline_and_caps_the_list(app, session):
+    """Overlapping footprints are merged: Oracle refuses a shape that overlaps itself."""
+    insert_footprint('{F1}', A_SQUARE)
+    insert_footprint('{F2}', A_SQUARE)
+    found = [{'id': str(number), 'name': f'Nation {number}'} for number in range(3)]
+
+    with patch(ROWS, return_value=found) as rows:
+        features, matched = LocalLayerService.intersecting(
+            live_pip(), Selection(eao=['{F1}', '{F2}'], imported=[], user_id=0), 2
+        )
+
+    assert (len(features), matched) == (2, 3)
+    assert features[0] == {'id': '0', 'name': 'Nation 0', 'properties': []}
+    assert rows.call_args.kwargs['outline'].startswith('POLYGON((')
+
+
+def test_a_live_search_of_nothing_is_not_sent(app, session):
+    """No such footprint, so nothing to ask with."""
+    with patch(ROWS) as rows:
+        assert LocalLayerService.intersecting(
+            live_pip(), Selection(eao=['{GONE}'], imported=[], user_id=0), 2
+        ) == ([], 0)
+
+    rows.assert_not_called()
+
+
+def test_a_live_layer_is_floored_at_zoom_nine(app, session, live):
+    """Which is what makes the panel say to zoom in."""
+    db.session.execute(
+        text("""
+            INSERT INTO cache.local_layer_styles (object_name, source_layer, style, manifest)
+            VALUES (:name, 'pip_consultation_areas', '{"source": {"minZoom": 6}, "layers": []}', '{}')
+        """),
+        {'name': PIP_OBJECT_NAME},
+    )
+
+    assert LocalLayerService.style(PIP_OBJECT_NAME)['source']['min_zoom'] == 9
+
+
+def test_a_live_layer_is_dated_by_the_warehouse(app, client, jwt, session, live):
+    """Not by our load history."""
+    with patch(ROWS, return_value=[{'updated': datetime(2026, 11, 30)}]):
+        response = client.get(ENDPOINT, headers=factory_auth_header(jwt))
+
+    assert response.json['lastUpdated'].startswith('2026-11-30')
+
+
+def test_a_live_layer_is_never_asked_for_by_an_unlisted_user(app, client, jwt, session, live, monkeypatch):
+    """BCGW trusts us to check, so the check comes first."""
+    monkeypatch.setitem(app.config, 'RESTRICTED_LAYER_USERS', [])
+    endpoints = ('', '/style', '/tiles/9/81/175', f'/features/{GUID}')
+
+    with patch(ROWS) as rows:
+        answers = [
+            client.get(f'{ENDPOINT}{path}', headers=factory_auth_header(jwt)).status_code for path in endpoints
+        ]
+
+    assert answers == [HTTPStatus.NOT_FOUND] * 4
+    rows.assert_not_called()
+
+
+def test_an_unreachable_warehouse_is_unavailable(app, client, jwt, session, live):
+    """A 503, not an empty tile that reads as no areas here."""
+    with patch(ROWS, side_effect=ServiceUnavailableError('down')):
+        response = client.get(f'{ENDPOINT}/tiles/9/81/175', headers=factory_auth_header(jwt))
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE

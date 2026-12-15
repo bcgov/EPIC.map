@@ -11,6 +11,7 @@ its `openshift/*.secret.yml`.
 |---|---|---|
 | `map-api-secrets` | **you, by hand** - see below | `SECRET_KEY`, `EPIC_TRACK_CLIENT_SECRET`, `RESTRICTED_LAYER_USERS` |
 | `map-ingest-s3` | **you, by hand** - see below | `S3_BUCKET`, `S3_HOST`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
+| `map-bcgw` | **you, by hand** - see below, only for live BCGW layers | `BCGW_DB_HOST`, `BCGW_DB_PORT`, `BCGW_DB_SERVICE`, `BCGW_DB_USERNAME`, `BCGW_DB_PASSWORD` |
 | `map-db-pguser-map-db` | the Crunchy operator, on install | `user`, `password`, `dbname`, `host`, `port`, `uri` |
 | `map-redis` | the `map-redis` chart, on first install | `REDIS_PASSWORD`, `REDIS_URL` |
 
@@ -18,7 +19,7 @@ Only the first two are values a human has to know. The other two are generated i
 install and never pass through git, a values file, or a CI log - which is why neither chart
 takes a password as a value.
 
-`map-api`'s chart pulls these in with `envFrom` - the first, third and fourth into the
+`map-api`'s chart pulls these in with `envFrom` - all but `map-ingest-s3` into the
 Deployment, and `map-ingest-s3` into the ingest CronJob - so adding a key to a secret reaches
 the workload that reads it on the next rollout, with no chart change.
 
@@ -55,6 +56,24 @@ it stays in the secret and out of this repo:
 
     oc set data secret/map-api-secrets RESTRICTED_LAYER_USERS='<guid>@idir,<guid>@idir'
     oc rollout restart deployment/map-api
+
+## Creating `map-bcgw`
+
+Only where `bcgw.liveLayers` is set. Holds the read-only BCGW proxy account. Use the matching
+database in each environment: Delivery in dev, Test in test, Production in prod.
+This prompts for the password, so it stays out of your shell history:
+
+    read -rsp 'Proxy password: ' BCGW_PW && echo
+    oc create secret generic map-bcgw -n c8b80a-dev \
+      --from-literal=BCGW_DB_HOST='<host>' \
+      --from-literal=BCGW_DB_PORT=1521 \
+      --from-literal=BCGW_DB_SERVICE='<service name>' \
+      --from-literal=BCGW_DB_USERNAME='<proxy account>' \
+      --from-literal=BCGW_DB_PASSWORD="$BCGW_PW"
+    unset BCGW_PW
+
+Then set `restrictLayerAccess: true` and `bcgw.liveLayers`, and upgrade the chart. PIP read live
+draws from zoom 9, not 6. Its style still comes from the ingest, so leave that running.
 
 ## Creating `map-ingest-s3`
 

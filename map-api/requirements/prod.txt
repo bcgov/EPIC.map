@@ -28,3 +28,5 @@ shapely==2.1.2
 # Reads the hosted-layer deliveries out of BC Gov object storage. Used by the
 # ingest (scripts/ingest_local_layer.py --from-s3), not by the serving path.
 boto3
+# Reads the BCGW as the proxy account. Thin mode, so no Oracle client in the image.
+oracledb==26.2.0
