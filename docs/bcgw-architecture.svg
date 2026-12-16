@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1680 900" width="1680" height="900" font-family="Liberation Sans, Arial, Helvetica, sans-serif" role="img" aria-label="EPIC.map reads three restricted BCGW layers through a read-only proxy account, with a short-lived memory cache and no stored copy"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1b2533"/></marker></defs><rect width="1680" height="900" fill="#fff"/><text x="40" y="52" font-size="29" fill="#1b2533" text-anchor="start" font-weight="700">EPIC.map and the BC Geographic Warehouse: proposed read-only connection</text>
+<text x="40" y="86" font-size="20" fill="#4a5768" text-anchor="start">Environmental Assessment Office, December 2026</text>
+<rect x="40" y="196" width="290" height="212" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<text x="60" y="228" font-size="18" fill="#4a5768" text-anchor="start">Downstream consumer</text>
+<text x="60" y="258" font-size="21" fill="#1b2533" text-anchor="start" font-weight="700">EPIC.map in the browser</text>
+<text x="60" y="296" font-size="19" fill="#1b2533" text-anchor="start">Signed-in IDIR users whose</text>
+<text x="60" y="322" font-size="19" fill="#1b2533" text-anchor="start">access is confirmed in ADAM</text>
+<text x="60" y="360" font-size="19" fill="#1b2533" text-anchor="start">On-screen map only: no</text>
+<text x="60" y="386" font-size="19" fill="#1b2533" text-anchor="start">reports, downloads or export</text>
+<rect x="440" y="120" width="630" height="480" rx="12" fill="#eef3f9" stroke="#4a5768" stroke-width="2"/>
+<text x="462" y="154" font-size="22" fill="#1b2533" text-anchor="start" font-weight="700">BC Gov OpenShift Gold</text>
+<text x="462" y="180" font-size="18" fill="#4a5768" text-anchor="start">Processing environment</text>
+<rect x="462" y="196" width="586" height="150" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<text x="480" y="228" font-size="18" fill="#4a5768" text-anchor="start">Calling server</text>
+<text x="480" y="258" font-size="21" fill="#1b2533" text-anchor="start" font-weight="700">map-api</text>
+<text x="480" y="294" font-size="19" fill="#1b2533" text-anchor="start">Checks the user&#x27;s ADAM access before reading a layer</text>
+<text x="480" y="321" font-size="19" fill="#1b2533" text-anchor="start">Reads a layer only when someone views it</text>
+<rect x="462" y="430" width="180" height="148" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<text x="478" y="461" font-size="18" fill="#4a5768" text-anchor="start">Temporary cache</text>
+<text x="478" y="490" font-size="19" fill="#1b2533" text-anchor="start" font-weight="700">Redis</text>
+<text x="478" y="524" font-size="18" fill="#1b2533" text-anchor="start">Short-lived, in</text>
+<text x="478" y="550" font-size="18" fill="#1b2533" text-anchor="start">memory only</text>
+<rect x="652" y="430" width="196" height="148" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<text x="668" y="461" font-size="18" fill="#4a5768" text-anchor="start">Tile conversion</text>
+<text x="668" y="490" font-size="19" fill="#1b2533" text-anchor="start" font-weight="700">PostGIS</text>
+<text x="668" y="524" font-size="18" fill="#1b2533" text-anchor="start">Shapes pass</text>
+<text x="668" y="550" font-size="18" fill="#1b2533" text-anchor="start">through, not stored</text>
+<rect x="858" y="430" width="190" height="148" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<text x="874" y="461" font-size="18" fill="#4a5768" text-anchor="start">Secret storage</text>
+<text x="874" y="490" font-size="19" fill="#1b2533" text-anchor="start" font-weight="700">OpenShift Secret</text>
+<text x="874" y="524" font-size="18" fill="#1b2533" text-anchor="start">Proxy account</text>
+<text x="874" y="550" font-size="18" fill="#1b2533" text-anchor="start">credentials</text>
+<line x1="552" y1="348" x2="552" y2="428" stroke="#1b2533" stroke-width="2.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="750" y1="348" x2="750" y2="428" stroke="#1b2533" stroke-width="2.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="953" y1="430" x2="953" y2="349" stroke="#1b2533" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="1240" y="120" width="400" height="480" rx="12" fill="#eef3f9" stroke="#4a5768" stroke-width="2"/>
+<text x="1262" y="154" font-size="22" fill="#1b2533" text-anchor="start" font-weight="700">BCGW</text>
+<text x="1262" y="180" font-size="18" fill="#4a5768" text-anchor="start">Oracle database</text>
+<rect x="1262" y="196" width="356" height="382" rx="8" fill="#fff" stroke="#0b3d73" stroke-width="2.5" stroke-dasharray="9 6"/>
+<text x="1280" y="228" font-size="18" fill="#0b3d73" text-anchor="start">Proxy account boundary (read only)</text>
+<text x="1280" y="270" font-size="16" fill="#4a5768" text-anchor="start">WHSE_ADMIN_BOUNDARIES</text>
+<text x="1280" y="296" font-size="17" fill="#1b2533" text-anchor="start" font-weight="700">PIP_CONSULTATION_AREAS_SP</text>
+<text x="1280" y="346" font-size="19" fill="#1b2533" text-anchor="start">Two other restricted layers</text>
+<line x1="1280" y1="386" x2="1600" y2="386" stroke="#4a5768" stroke-width="1"/>
+<text x="1280" y="428" font-size="19" fill="#1b2533" text-anchor="start" font-weight="700">ADAM role membership</text>
+<text x="1280" y="457" font-size="18" fill="#4a5768" text-anchor="start">Shows who may see each layer.</text>
+<text x="1280" y="483" font-size="18" fill="#4a5768" text-anchor="start">Read-only access requested</text>
+<line x1="1155" y1="148" x2="1155" y2="600" stroke="#a14a00" stroke-width="2.5" stroke-dasharray="4 7"/>
+<text x="1155" y="138" font-size="18" fill="#a14a00" text-anchor="middle" font-weight="700">Network boundary</text>
+<rect x="1074" y="222" width="162" height="36" fill="#fff"/><rect x="1074" y="288" width="162" height="84" fill="#fff"/>
+<text x="1155" y="246" font-size="18" fill="#1b2533" text-anchor="middle" font-weight="700">Read-only SQL</text>
+<text x="1155" y="308" font-size="18" fill="#1b2533" text-anchor="middle">Source IPs</text>
+<text x="1155" y="333" font-size="18" fill="#1b2533" text-anchor="middle">are in the</text>
+<text x="1155" y="358" font-size="18" fill="#1b2533" text-anchor="middle">access request</text>
+<line x1="1050" y1="270" x2="1258" y2="270" stroke="#1b2533" stroke-width="2.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="332" y1="270" x2="458" y2="270" stroke="#1b2533" stroke-width="2.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="386" y="254" font-size="18" fill="#1b2533" text-anchor="middle">HTTPS</text>
+<text x="386" y="298" font-size="18" fill="#1b2533" text-anchor="middle">IDIR</text>
+<text x="386" y="321" font-size="18" fill="#1b2533" text-anchor="middle">sign-in</text>
+<text x="40" y="676" font-size="22" fill="#1b2533" text-anchor="start" font-weight="700">Environments</text>
+<text x="40" y="710" font-size="19" fill="#1b2533" text-anchor="start">Like-for-like: each one connects</text>
+<text x="40" y="736" font-size="19" fill="#1b2533" text-anchor="start">only to its matching BCGW</text>
+<text x="40" y="762" font-size="19" fill="#1b2533" text-anchor="start">database, using its own secret.</text>
+<rect x="440" y="648" width="630" height="56" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<rect x="1240" y="648" width="400" height="56" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<text x="462" y="683" font-size="20" fill="#1b2533" text-anchor="start" font-weight="700">Dev</text>
+<text x="540" y="683" font-size="19" fill="#1b2533" text-anchor="start">namespace c8b80a-dev</text>
+<text x="1262" y="683" font-size="20" fill="#1b2533" text-anchor="start" font-weight="700">BCGW DLV (Delivery)</text>
+<line x1="1072" y1="676" x2="1236" y2="676" stroke="#1b2533" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="440" y="722" width="630" height="56" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<rect x="1240" y="722" width="400" height="56" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<text x="462" y="757" font-size="20" fill="#1b2533" text-anchor="start" font-weight="700">Test</text>
+<text x="540" y="757" font-size="19" fill="#1b2533" text-anchor="start">namespace c8b80a-test</text>
+<text x="1262" y="757" font-size="20" fill="#1b2533" text-anchor="start" font-weight="700">BCGW Test</text>
+<line x1="1072" y1="750" x2="1236" y2="750" stroke="#1b2533" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="440" y="796" width="630" height="56" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<rect x="1240" y="796" width="400" height="56" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
+<text x="462" y="831" font-size="20" fill="#1b2533" text-anchor="start" font-weight="700">Prod</text>
+<text x="540" y="831" font-size="19" fill="#1b2533" text-anchor="start">namespace c8b80a-prod</text>
+<text x="1262" y="831" font-size="20" fill="#1b2533" text-anchor="start" font-weight="700">BCGW Prod</text>
+<line x1="1072" y1="824" x2="1236" y2="824" stroke="#1b2533" stroke-width="2.5" marker-end="url(#a)"/></svg>
