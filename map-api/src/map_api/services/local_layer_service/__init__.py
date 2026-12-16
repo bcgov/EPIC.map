@@ -27,6 +27,7 @@ from flask import current_app
 from sqlalchemy import text
 
 from map_api.models.db import db
+from map_api.services.layer_access_service import LayerAccessService
 
 
 class LocalLayer(NamedTuple):
@@ -51,6 +52,8 @@ class LocalLayer(NamedTuple):
     serves_feature_detail: bool = False
     # Names a feature in What's here.
     name_column: Optional[str] = None
+    # Whether its custodian limits who may see it. Enforced under RESTRICT_LAYER_ACCESS.
+    access_controlled: bool = False
 
 
 PIP_OBJECT_NAME = 'WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP'
@@ -67,6 +70,7 @@ LOCAL_LAYERS = {
         key='cnsltn_area_guid',
         serves_feature_detail=True,
         name_column='cnsltn_area_name',
+        access_controlled=True,
         # Everything the ingest carried, which is no longer everything the
         # extract holds: the contacts blob is cut down to the fields the popup
         # draws, and LocalContactSchema whitelists them again before the
@@ -132,10 +136,18 @@ HOSTED_SRID = 3857
 LAYER_FLAGS = {PIP_OBJECT_NAME: 'SHOW_PIP_LAYER'}
 
 
+def is_access_checked(object_name: str) -> bool:
+    """Whether this hosted layer is limited to certain users in this environment."""
+    layer = LOCAL_LAYERS.get(object_name)
+    return bool(layer and layer.access_controlled and current_app.config.get('RESTRICT_LAYER_ACCESS'))
+
+
 def is_hidden(object_name: str) -> bool:
-    """Whether this hosted layer is switched off in this environment."""
+    """Whether this hosted layer is switched off here, or not for the signed-in user."""
     flag = LAYER_FLAGS.get(object_name)
-    return flag is not None and not current_app.config.get(flag)
+    if flag is not None and not current_app.config.get(flag):
+        return True
+    return is_access_checked(object_name) and not LayerAccessService.may_view(object_name)
 
 
 # Integer units per tile side. 4096 is what every renderer assumes.

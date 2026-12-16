@@ -25,7 +25,8 @@ from map_api.services.bcgw_service import BcgwService
 from map_api.services.local_layer_service import LocalLayerService
 from map_api.services.selection import Selection
 from map_api.services.whats_here_service import NOT_FOUND_MESSAGE, SEARCH_FAILED_MESSAGE, TOO_DETAILED_MESSAGE
-from tests.utilities.factory_utils import factory_auth_header, factory_user, factory_user_layer
+from tests.utilities.factory_utils import (
+    TEST_AUTH_GUID, factory_auth_header, factory_user, factory_user_layer, restrict_layers)
 
 
 ENDPOINT = '/api/whats-here'
@@ -187,6 +188,20 @@ def test_a_hidden_hosted_layer_is_not_searched(app, client, jwt, session, monkey
 
     assert (result['status'], result['features'], result['error']) == ('error', [], NOT_FOUND_MESSAGE)
     search.assert_not_called()
+
+
+def test_a_restricted_layer_is_searched_only_for_a_listed_user(app, client, jwt, session, monkeypatch):
+    """Not found for anyone else, with areas under the selection either way."""
+    insert_eao('{F1}')
+    insert_pip('{P1}', 'Adams Lake Indian Band', FOOTPRINT)
+
+    restrict_layers(app, monkeypatch)
+    [refused] = ask(client, jwt, hosted=[PIP]).json['results']
+    restrict_layers(app, monkeypatch, TEST_AUTH_GUID)
+    [allowed] = ask(client, jwt, hosted=[PIP]).json['results']
+
+    assert (refused['status'], refused['features'], refused['error']) == ('error', [], NOT_FOUND_MESSAGE)
+    assert [feature['id'] for feature in allowed['features']] == ['{P1}']
 
 
 def test_lists_the_user_s_imported_features_under_the_selection(app, client, jwt, session):

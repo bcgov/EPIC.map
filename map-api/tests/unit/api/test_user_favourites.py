@@ -20,7 +20,7 @@ from map_api.models.user import User
 from map_api.models.user_favourite_layer import UserFavouriteLayer
 from tests.utilities.factory_utils import (
     SECOND_AUTH_GUID, SECOND_IDIR_USERNAME, bcdc_layer_payload, factory_auth_header, factory_favourite_folder,
-    factory_favourite_layer, factory_user, idir_claims)
+    factory_favourite_layer, factory_user, idir_claims, restrict_layers)
 
 
 ENDPOINT = '/api/users/me/favourites'
@@ -799,3 +799,12 @@ def test_a_hidden_hosted_layer_does_not_count_toward_the_cap(app, client, jwt, s
     response = client.post(ENDPOINT, json=bcdc_layer_payload(), headers=headers)
 
     assert response.status_code == HTTPStatus.CREATED
+
+
+def test_a_restricted_hosted_layer_is_listed_only_for_a_listed_user(app, client, jwt, session, monkeypatch):
+    """No row, shown or stored, for anyone else."""
+    restrict_layers(app, monkeypatch, SECOND_AUTH_GUID)
+
+    assert seeded(client, factory_auth_header(jwt)) == []
+    assert UserFavouriteLayer.query.filter_by(source='local').count() == 0
+    assert len(seeded(client, second_user_auth_header(jwt))) == 1

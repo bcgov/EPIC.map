@@ -9,7 +9,7 @@ its `openshift/*.secret.yml`.
 
 | Secret | Created by | Holds |
 |---|---|---|
-| `map-api-secrets` | **you, by hand** - see below | `SECRET_KEY`, `EPIC_TRACK_CLIENT_SECRET` |
+| `map-api-secrets` | **you, by hand** - see below | `SECRET_KEY`, `EPIC_TRACK_CLIENT_SECRET`, `RESTRICTED_LAYER_USERS` |
 | `map-ingest-s3` | **you, by hand** - see below | `S3_BUCKET`, `S3_HOST`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
 | `map-db-pguser-map-db` | the Crunchy operator, on install | `user`, `password`, `dbname`, `host`, `port`, `uri` |
 | `map-redis` | the `map-redis` chart, on first install | `REDIS_PASSWORD`, `REDIS_URL` |
@@ -44,6 +44,16 @@ The secret of the `epic-map-api` Keycloak client that map-api reads EPIC.Track w
 `claude-docs/06_epic-track-projects.md`). Added to the existing secret, per environment:
 
     oc set data secret/map-api-secrets EPIC_TRACK_CLIENT_SECRET='<client secret from Keycloak>'
+    oc rollout restart deployment/map-api
+
+### Limiting restricted layers to named users
+
+`restrictLayerAccess: true` in the chart values hides restricted layers (PIP) from everyone not
+listed in `RESTRICTED_LAYER_USERS`. Entries are comma separated, each in the form `<guid>@idir`,
+as held in `staff_users.auth_guid`. With no list, nobody sees them. The list identifies people, so
+it stays in the secret and out of this repo:
+
+    oc set data secret/map-api-secrets RESTRICTED_LAYER_USERS='<guid>@idir,<guid>@idir'
     oc rollout restart deployment/map-api
 
 ## Creating `map-ingest-s3`

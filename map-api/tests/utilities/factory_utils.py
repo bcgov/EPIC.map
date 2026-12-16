@@ -92,6 +92,12 @@ def factory_auth_header(jwt, claims=None, **overrides):
     return {'Authorization': f'Bearer {token}'}
 
 
+def restrict_layers(app, monkeypatch, *guids):
+    """Limit access-controlled layers to these users for one test."""
+    monkeypatch.setitem(app.config, 'RESTRICT_LAYER_ACCESS', True)
+    monkeypatch.setitem(app.config, 'RESTRICTED_LAYER_USERS', list(guids))
+
+
 def set_global_tenant(tenant_id=1):
     """Set the global tenant id."""
     g.tenant_id = tenant_id
