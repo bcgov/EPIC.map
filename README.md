@@ -89,6 +89,13 @@ it.
 [`packages/epic-map/.eslintrc.cjs`](packages/epic-map/.eslintrc.cjs) is where those are enforced,
 and the "What the widget does not do" section of the map's README is the reasoning behind them.
 
+### The BCGW connection (proposed)
+
+`map-api` will read restricted BCGW layers through a read-only proxy account, checking each user's
+access first. This is the planned setup.
+
+![How EPIC.map will read restricted BCGW layers](docs/bcgw-architecture.svg)
+
 ## Setup
 
 Node dependencies for the whole workspace are installed once, from the repository root:
