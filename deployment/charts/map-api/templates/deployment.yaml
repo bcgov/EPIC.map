@@ -126,7 +126,7 @@ spec:
             # Written by the map-redis chart: REDIS_URL.
             - secretRef:
                 name: {{ .Values.redis.secret }}
-            # Created in the namespace, not by this chart: BCGW_DB_*. Only needed with bcgw.liveLayers.
+            # Created in the namespace, not by this chart: BCGW_DB_*. Only needed with showPipLayer.
             - secretRef:
                 name: {{ .Values.bcgw.secret }}
                 optional: true

@@ -18,11 +18,13 @@ import uuid
 from http import HTTPStatus
 from unittest.mock import patch
 
+import pytest
 from sqlalchemy import text
 
 from map_api.models.db import db
 from map_api.services.bcgw_service import BcgwService
 from map_api.services.local_layer_service import LocalLayerService
+from map_api.services.local_layer_service.live import PipReader
 from map_api.services.selection import Selection
 from map_api.services.whats_here_service import NOT_FOUND_MESSAGE, SEARCH_FAILED_MESSAGE, TOO_DETAILED_MESSAGE
 from tests.utilities.factory_utils import (
@@ -67,21 +69,36 @@ def insert_eao(feature_id, wkt=FOOTPRINT):
     db.session.commit()
 
 
+# The consultation areas the stubbed BCGW holds, reset for each test.
+WAREHOUSE_AREAS = []
+
+
+@pytest.fixture(autouse=True)
+def warehouse_pip():
+    """Answer PIP searches from WAREHOUSE_AREAS, as Oracle would: touching the outline, by name."""
+    WAREHOUSE_AREAS.clear()
+
+    def touching(outline):
+        hits = [
+            {'id': guid, 'name': name}
+            for guid, name, wkt in WAREHOUSE_AREAS
+            if db.session.execute(
+                text("""
+                    SELECT ST_Intersects(ST_GeomFromText(:outline, 3005),
+                                         ST_Transform(ST_GeomFromText(:wkt, 4326), 3005))
+                """),
+                {'outline': outline, 'wkt': wkt},
+            ).scalar()
+        ]
+        return sorted(hits, key=lambda area: (area['name'], area['id']))
+
+    with patch.object(PipReader, 'touching', side_effect=touching):
+        yield
+
+
 def insert_pip(guid, name, wkt):
-    """Store one consultation area."""
-    db.session.execute(
-        text("""
-            INSERT INTO cache.pip_consultation_areas (
-                cnsltn_area_guid, cnsltn_area_name, cnsltn_area_mapsource, contact_type,
-                contact_count, contacts, geom
-            ) VALUES (
-                :guid, :name, 'Mapped by EAO', 'Consultation Area Contact', 0, '[]'::jsonb,
-                ST_Transform(ST_GeomFromText(:wkt, 4326), 3857)
-            )
-        """),
-        {'guid': guid, 'name': name, 'wkt': wkt},
-    )
-    db.session.commit()
+    """Put one consultation area in the stubbed BCGW."""
+    WAREHOUSE_AREAS.append((guid, name, wkt))
 
 
 def insert_imported(layer_id, wkt):

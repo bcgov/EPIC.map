@@ -16,7 +16,7 @@
 
 EAO exports layers this API cannot reach in the warehouse: the features as a
 GeoPackage, the symbology as a .lyrx beside it, because no interchange format
-carries both.
+carries both. A layer read live from the BCGW, as PIP is, loads only its .lyrx.
 
 Runs unattended against a database that already holds a good copy, so it is
 built to refuse rather than overwrite. Staging, checking, replacing and storing
@@ -27,9 +27,10 @@ leaves no trace and the map quietly serves last month's boundaries.
 
 What differs between layers is in local_layer_service/ingest_spec.py.
 
-  make ingest-local-layer LAYER=pip SOURCE=... LYRX=...   load a file
-  make ingest-pip-s3                                      load the delivery
-  (add -dry-run to either to say what it would do)
+  make ingest-local-layer LAYER=eao SOURCE=...   load a file
+  make ingest-pip PIP_LYRX=...                   load PIP's colours
+  make ingest-local-layer-s3 LAYER=eao           load the delivery
+  (add -dry-run to any to say what it would do)
 
 Two ways in, one load: --source for files already here, --from-s3 for the keys
 the spec names. They meet past the download, so the rehearsed load is the one
@@ -58,6 +59,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 from urllib.parse import unquote, urlparse
 
 
@@ -112,8 +114,8 @@ def parse_args():
                              '--source')
     parser.add_argument('--lyrx',
                         help='the ArcGIS layer file carrying the symbology. '
-                             'Required with --source; fetched for you with '
-                             '--from-s3')
+                             'Required with --source, and alone for a layer '
+                             'read live; fetched for you with --from-s3')
     parser.add_argument('--gdal', choices=ogr.MODES,
                         default=os.getenv('INGEST_GDAL', 'auto'),
                         help='run ogr2ogr from PATH, from the pinned container, '
@@ -937,8 +939,8 @@ def refuse(connection, spec, refusal: RefusedError, source_names: str,
 
 def local_sources(args, spec) -> tuple:
     """Resolve the files named on the command line, and check they are there."""
-    sources = [Path(one).expanduser().resolve() for one in args.source]
-    if len(sources) not in (1, len(spec.sources)):
+    sources = [Path(one).expanduser().resolve() for one in args.source or []]
+    if not spec.styles_only and len(sources) not in (1, len(spec.sources)):
         raise CannotRunError(
             f'{spec.object_name} reads {len(spec.sources)} source layer(s); '
             f'pass --source that many times, in the order '
@@ -978,8 +980,51 @@ def delivery(args, spec):
             shutil.rmtree(directory, ignore_errors=True)
 
 
+def stored_style(connection, spec) -> bool:
+    """Whether a style row is there for this layer, for the same reason as stored_rows."""
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT 1 FROM cache.local_layer_styles WHERE object_name = %s',
+                       (spec.object_name,))
+        return cursor.fetchone() is not None
+
+
+def load_style(args, spec, lyrx_path, connection) -> int:
+    """Translate and store a live layer's .lyrx. There are no rows to stage."""
+    if lyrx_path is None:
+        raise CannotRunError(f'--lyrx is required for {spec.object_name}')
+
+    source_digest = digest([lyrx_path])
+    previous = last_load(connection, spec, ('loaded',))
+    if previous.get('digest') == source_digest and not args.force and stored_style(connection, spec):
+        print(f'  {lyrx_path.name} is byte-for-byte what is already loaded; nothing to do.')
+        if not args.dry_run:
+            record(connection, spec, 'skipped', lyrx_path.name, source_digest)
+        return EXIT_OK
+
+    print(f'Translating {lyrx_path.name} ...')
+    try:
+        style, manifest = build_style(spec, lyrx_path)
+    except RefusedError as refusal:
+        return refuse(connection, spec, refusal, lyrx_path.name, source_digest)
+    classes = len(manifest.get('classes') or [])
+    print(f'  {classes} classes.')
+
+    if args.dry_run:
+        return EXIT_OK
+
+    with connection.cursor() as cursor:
+        write_style(cursor, spec, style, manifest)
+    connection.commit()
+    print('  committed.')
+    record(connection, spec, 'loaded', lyrx_path.name, source_digest, notes={'classes': classes})
+    return EXIT_OK
+
+
 def load(args, spec, sources: list, lyrx_path, connection, target) -> int:
     """Do the work, once the lock is held. Returns the exit code."""
+    if spec.styles_only:
+        return load_style(args, spec, lyrx_path, connection)
+
     # Checked before anything is read, so being invoked without a .lyrx is a
     # usage error whether or not the delivery turns out to be unchanged.
     if lyrx_path is None and not spec.owns_style:
@@ -1125,9 +1170,11 @@ def attempted_name(args, spec) -> str:
     what was asked for rather than what arrived.
     """
     if args.from_s3 and spec.s3:
-        return ', '.join(spec.s3.sources)
+        return ', '.join(spec.s3.sources or (spec.s3.lyrx,))
     if args.source:
         return ', '.join(Path(one).name for one in args.source)
+    if args.lyrx:
+        return Path(args.lyrx).name
     return spec.object_name
 
 
@@ -1161,27 +1208,35 @@ def database_url(args) -> str:
     return config.SQLALCHEMY_DATABASE_URI
 
 
-def main():
-    """Stage, check, and either replace the stored extract or refuse to."""
-    args = parse_args()
-    spec = INGEST_SPECS[args.layer]
-
-    # Checked here rather than by argparse so the message can say what to do.
+def usage_problem(args, spec) -> Optional[str]:
+    """Say what is wrong with the arguments, here so the message can say what to do."""
     if args.from_s3 and args.source:
-        print('pass --from-s3 or --source, not both: --from-s3 already knows '
-              'which keys this layer is delivered as', file=sys.stderr)
-        return EXIT_FAILED
-    if not args.from_s3 and not args.source:
-        print('pass --source for files that are already here, or --from-s3 to '
-              'fetch the delivery', file=sys.stderr)
-        return EXIT_FAILED
+        return ('pass --from-s3 or --source, not both: --from-s3 already knows '
+                'which keys this layer is delivered as')
+    if spec.styles_only and args.source:
+        return (f'{spec.object_name} is read live from the BCGW, so it takes no '
+                f'--source: pass --lyrx, or --from-s3')
+    if not args.from_s3 and not args.source and not spec.styles_only:
+        return ('pass --source for files that are already here, or --from-s3 to '
+                'fetch the delivery')
     if args.from_s3 and args.lyrx:
         # Refused rather than ignored. The fetched .lyrx would win, and a load
         # that silently used a different symbology from the one named on the
         # command line is exactly the kind of quiet wrongness this script exists
         # to avoid.
-        print('--lyrx has no meaning with --from-s3: the .lyrx is fetched from '
-              'the key the spec names. Drop one of the two.', file=sys.stderr)
+        return ('--lyrx has no meaning with --from-s3: the .lyrx is fetched from '
+                'the key the spec names. Drop one of the two.')
+    return None
+
+
+def main():
+    """Stage, check, and either replace the stored extract or refuse to."""
+    args = parse_args()
+    spec = INGEST_SPECS[args.layer]
+
+    problem = usage_problem(args, spec)
+    if problem:
+        print(problem, file=sys.stderr)
         return EXIT_FAILED
 
     # Here rather than at the top of the file, for the reason connect() gives:
@@ -1233,7 +1288,7 @@ def main():
                 # Only the lock holder may do this: a hand-started run
                 # dropping the table would, between ogr2ogr committing and the
                 # checks locking it, leave the real load reading nothing.
-                if locked:
+                if locked and not spec.styles_only:
                     drop_staging(connection, spec)
             except Exception as cleanup:  # noqa: B902 # pylint: disable=broad-except
                 # Best effort, never allowed to escape. A dead connection

@@ -21,12 +21,8 @@ allowedClientIds: "epic-centre,epic-map"
 # Temporary gate while testers come in: a role under these groups, e.g. /TRACK/VIEWER. NO_ROLE grants nothing.
 allowedAppGroups: "TRACK"
 
-# Serves the hosted PIP layer: favourite, tiles, records and What's here.
+# Serves PIP, read live from BCGW Delivery with the proxy account in map-bcgw.
 showPipLayer: true
-
-# Read from BCGW Delivery with the proxy account in map-bcgw.
-bcgw:
-  liveLayers: WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP
 
 # EPIC.Track's API base URL for this environment, without /api/v1.
 epicTrack:

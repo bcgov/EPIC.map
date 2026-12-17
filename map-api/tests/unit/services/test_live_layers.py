@@ -10,7 +10,7 @@ from map_api.exceptions import ServiceUnavailableError
 from map_api.models.db import db
 from map_api.schemas.local_layer import LocalLayerFeatureSchema
 from map_api.services.local_layer_service import (
-    LOCAL_LAYERS, MVT_BUFFER, MVT_EXTENT, PIP_OBJECT_NAME, LocalLayerService, _is_near_bc, validate_live_layers)
+    LOCAL_LAYERS, MVT_BUFFER, MVT_EXTENT, PIP_OBJECT_NAME, LocalLayerService, _is_near_bc)
 from map_api.services.local_layer_service.live import PipReader
 from map_api.services.selection import Selection
 from tests.utilities.factory_utils import factory_auth_header, factory_user, restrict_layers
@@ -30,15 +30,9 @@ PRIVATE_COLUMNS = (
 )
 
 
-@pytest.fixture()
-def live(app, monkeypatch):
-    """Read PIP live, behind the same checks as the hosted copy."""
-    monkeypatch.setitem(app.config, 'LIVE_BCGW_LAYERS', [PIP_OBJECT_NAME])
-
-
 def live_pip():
-    """Return the layer as layer_for gives it in a live environment."""
-    return LOCAL_LAYERS[PIP_OBJECT_NAME]._replace(live_reader=PipReader)
+    """Return the layer as layer_for gives it."""
+    return LOCAL_LAYERS[PIP_OBJECT_NAME]
 
 
 def albers_wkb(wkt=A_SQUARE):
@@ -90,20 +84,10 @@ def test_an_unknown_area_is_none():
     rows.assert_called_once()
 
 
-def test_an_unknown_live_layer_stops_start_up():
-    """A typo would otherwise serve the hosted copy and look live."""
-    with pytest.raises(ValueError, match='cannot be read live'):
-        validate_live_layers({'LIVE_BCGW_LAYERS': ['WHSE_FAKE.TYPO']})
-
-
-@pytest.mark.parametrize('config', [
-    {}, {'LIVE_BCGW_LAYERS': []},
-    {'LIVE_BCGW_LAYERS': [PIP_OBJECT_NAME]},
-    {'LIVE_BCGW_LAYERS': [PIP_OBJECT_NAME], 'RESTRICT_LAYER_ACCESS': True},
-])
-def test_a_good_live_setting_starts(config):
-    """Nothing live, or PIP with or without the named list."""
-    validate_live_layers(config)
+def test_pip_is_read_live():
+    """There is no copy here to fall back on."""
+    assert live_pip().live_reader is PipReader
+    assert live_pip().table is None
 
 
 @pytest.mark.parametrize('tile, near', [
@@ -132,27 +116,6 @@ def test_a_live_tile_holds_the_areas_oracle_returned(app, session):
     )).scalar()
     # The tile plus its buffer each side, so areas just past a seam are drawn.
     assert box['xmax'] - box['xmin'] == pytest.approx(bare * (1 + 2 * MVT_BUFFER / MVT_EXTENT), rel=0.002)
-
-
-def test_a_live_tile_matches_the_hosted_one(app, session):
-    """The same area from either source draws the same."""
-    db.session.execute(
-        text("""
-            INSERT INTO cache.pip_consultation_areas (
-                cnsltn_area_guid, cnsltn_area_name, contact_count, contacts, geom
-            ) VALUES (
-                :guid, 'A Nation', 2, '[]',
-                ST_Multi(ST_Transform(ST_GeomFromWKB(:shape, 3005), 3857))
-            )
-        """),
-        {'guid': GUID, 'shape': albers_wkb()},
-    )
-    area = {'cnsltn_area_guid': GUID, 'cnsltn_area_name': 'A Nation', 'contact_count': 2, 'shape': albers_wkb()}
-
-    with patch(ROWS, return_value=[area]):
-        live_tile = LocalLayerService.tile(live_pip(), *TILE)
-
-    assert live_tile == LocalLayerService.tile(LOCAL_LAYERS[PIP_OBJECT_NAME], *TILE)
 
 
 @pytest.mark.parametrize('tile', [(8, 40, 87), (9, 256, 170)])
@@ -224,7 +187,7 @@ def test_a_live_search_of_nothing_is_not_sent(app, session):
     rows.assert_not_called()
 
 
-def test_a_live_layer_is_floored_at_zoom_nine(app, session, live):
+def test_a_live_layer_is_floored_at_zoom_nine(app, session):
     """Which is what makes the panel say to zoom in."""
     db.session.execute(
         text("""
@@ -237,7 +200,7 @@ def test_a_live_layer_is_floored_at_zoom_nine(app, session, live):
     assert LocalLayerService.style(PIP_OBJECT_NAME)['source']['min_zoom'] == 9
 
 
-def test_a_live_layer_is_dated_by_the_warehouse(app, client, jwt, session, live):
+def test_a_live_layer_is_dated_by_the_warehouse(app, client, jwt, session):
     """Not by our load history."""
     with patch(ROWS, return_value=[{'updated': datetime(2026, 11, 30)}]):
         response = client.get(ENDPOINT, headers=factory_auth_header(jwt))
@@ -245,7 +208,7 @@ def test_a_live_layer_is_dated_by_the_warehouse(app, client, jwt, session, live)
     assert response.json['lastUpdated'].startswith('2026-11-30')
 
 
-def test_a_live_layer_is_never_asked_for_by_an_unlisted_user(app, client, jwt, session, live, monkeypatch):
+def test_a_live_layer_is_never_asked_for_by_an_unlisted_user(app, client, jwt, session, monkeypatch):
     """BCGW trusts us to check, so the check comes first."""
     restrict_layers(app, monkeypatch)
     endpoints = ('', '/style', '/tiles/9/81/175', f'/features/{GUID}')
@@ -259,7 +222,7 @@ def test_a_live_layer_is_never_asked_for_by_an_unlisted_user(app, client, jwt, s
     rows.assert_not_called()
 
 
-def test_an_unreachable_warehouse_is_unavailable(app, client, jwt, session, live):
+def test_an_unreachable_warehouse_is_unavailable(app, client, jwt, session):
     """A 503, not an empty tile that reads as no areas here."""
     with patch(ROWS, side_effect=ServiceUnavailableError('down')):
         response = client.get(f'{ENDPOINT}/tiles/9/81/175', headers=factory_auth_header(jwt))
@@ -294,7 +257,7 @@ def ask_everywhere(client, headers):
     ({'groups': ['/COMPLIANCE/VIEWER']}, HTTPStatus.FORBIDDEN),
     ({'groups': ['/TRACK/NO_ROLE']}, HTTPStatus.FORBIDDEN),
 ])
-def test_a_live_layer_keeps_the_app_gate(app, client, jwt, session, live, claims, refused):
+def test_a_live_layer_keeps_the_app_gate(app, client, jwt, session, claims, refused):
     """No valid token from an allowed app, or no Track role: refused before Oracle is asked."""
     factory_user()
     headers = {} if claims is None else factory_auth_header(jwt, **claims)
@@ -307,7 +270,7 @@ def test_a_live_layer_keeps_the_app_gate(app, client, jwt, session, live, claims
     rows.assert_not_called()
 
 
-def test_a_switched_off_live_layer_is_never_asked_for(app, client, jwt, session, live, monkeypatch):
+def test_a_switched_off_live_layer_is_never_asked_for(app, client, jwt, session, monkeypatch):
     """SHOW_PIP_LAYER off hides it as it hides the copy."""
     monkeypatch.setitem(app.config, 'SHOW_PIP_LAYER', False)
     factory_user()
@@ -320,7 +283,7 @@ def test_a_switched_off_live_layer_is_never_asked_for(app, client, jwt, session,
     rows.assert_not_called()
 
 
-def test_a_track_user_reads_a_live_layer(app, client, jwt, session, live):
+def test_a_track_user_reads_a_live_layer(app, client, jwt, session):
     """The control for the two above: the same requests do reach Oracle."""
     factory_user()
 

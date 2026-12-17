@@ -165,16 +165,16 @@ db-migrate: ## Create a new migration
 # assembles with db_uri() - and db_uri percent-encodes, which a URL pasted
 # together here did not: a password holding / or # moved the URL's delimiters,
 # and one holding %41 arrived as a different password altogether.
-ingest-local-layer: ## Load a hosted layer's extract and style: make ingest-local-layer LAYER=pip SOURCE=... LYRX=...
+ingest-local-layer: ## Load a hosted layer's extract and style: make ingest-local-layer LAYER=eao SOURCE=...
 	. venv/bin/activate && python scripts/ingest_local_layer.py \
 		--layer "$(LAYER)" \
-		--source "$(SOURCE)" \
+		$(if $(SOURCE),--source "$(SOURCE)",) \
 		$(if $(LYRX),--lyrx "$(LYRX)",)
 
 ingest-local-layer-dry-run: ## Say what an extract would change, without changing it
 	. venv/bin/activate && python scripts/ingest_local_layer.py \
 		--layer "$(LAYER)" \
-		--source "$(SOURCE)" \
+		$(if $(SOURCE),--source "$(SOURCE)",) \
 		$(if $(LYRX),--lyrx "$(LYRX)",) \
 		--dry-run
 
@@ -182,7 +182,7 @@ ingest-local-layer-dry-run: ## Say what an extract would change, without changin
 # LYRX: which keys this layer is delivered as is in ingest_spec.py, and the S3_*
 # credentials come out of .env the way the API's own configuration does. This is
 # what the CronJob runs, so it is the one to rehearse before enabling it.
-ingest-local-layer-s3: ## Load a hosted layer from its S3 delivery: make ingest-local-layer-s3 LAYER=pip
+ingest-local-layer-s3: ## Load a hosted layer from its S3 delivery: make ingest-local-layer-s3 LAYER=eao
 	. venv/bin/activate && python scripts/ingest_local_layer.py \
 		--layer "$(LAYER)" \
 		--from-s3
@@ -193,18 +193,18 @@ ingest-local-layer-s3-dry-run: ## Say what the S3 delivery would change, without
 		--from-s3 \
 		--dry-run
 
-# Kept so the existing runbook still works. The PIP layer is one of several now,
-# and these are the general targets above with LAYER filled in.
-ingest-pip: ## Load the PIP consultation areas extract and its style: make ingest-pip PIP_SOURCE=... PIP_LYRX=...
-	$(MAKE) ingest-local-layer LAYER=pip SOURCE="$(PIP_SOURCE)" LYRX="$(PIP_LYRX)"
+# PIP is read live from the BCGW, so only its .lyrx is loaded. These are the
+# general targets above with LAYER filled in.
+ingest-pip: ## Load PIP's colours from a .lyrx: make ingest-pip PIP_LYRX=...
+	$(MAKE) ingest-local-layer LAYER=pip LYRX="$(PIP_LYRX)"
 
-ingest-pip-dry-run: ## Say what the PIP extract would change, without changing it
-	$(MAKE) ingest-local-layer-dry-run LAYER=pip SOURCE="$(PIP_SOURCE)" LYRX="$(PIP_LYRX)"
+ingest-pip-dry-run: ## Say whether a PIP .lyrx translates, without storing it
+	$(MAKE) ingest-local-layer-dry-run LAYER=pip LYRX="$(PIP_LYRX)"
 
-ingest-pip-s3: ## Load the PIP consultation areas from its S3 delivery
+ingest-pip-s3: ## Load PIP's colours from its S3 .lyrx
 	$(MAKE) ingest-local-layer-s3 LAYER=pip
 
-ingest-pip-s3-dry-run: ## Say what the PIP S3 delivery would change, without changing it
+ingest-pip-s3-dry-run: ## Say whether PIP's S3 .lyrx translates, without storing it
 	$(MAKE) ingest-local-layer-s3-dry-run LAYER=pip
 
 build-ingest: ## Build the ingest image: GDAL plus this repo, what the CronJob runs

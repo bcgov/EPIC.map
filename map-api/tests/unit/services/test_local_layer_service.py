@@ -14,80 +14,15 @@
 """Tests for the hosted layer service, against real rows.
 
 The endpoint tests stub this service out, so the SQL it writes is only ever run
-here. One row is enough: what is being asserted is the shape of the answer, not
-anything about the extract.
+here. PIP is read live, so its half is in test_live_layers.py.
 """
-import json
-
 from sqlalchemy import text
 
 from map_api.models.db import db
-from map_api.services.local_layer_service import LOCAL_LAYERS, LocalLayerService
+from map_api.services.local_layer_service import EAO_OBJECT_NAME, LOCAL_LAYERS, LocalLayerService
 
 
-OBJECT_NAME = 'WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP'
-FEATURE_GUID = '44AD0BF7899D42CDBFC9597FA963A1CE'
-
-# A degree square off the south coast, which is where the numbers below come
-# from. Stored in 3857, as the tiles need it.
-A_SQUARE = (
-    'MULTIPOLYGON(((-123 49, -123 50, -122 50, -122 49, -123 49)))'
-)
-
-
-def insert_area(**overrides):
-    """Store one consultation area, with one contact on it."""
-    row = {
-        'guid': FEATURE_GUID,
-        'name': 'Taku River Tlingit First Nation',
-        'contact_type': 'Consultation Area Contact',
-        'contacts': json.dumps([{
-            'organizationName': 'Taku River Tlingit First Nation',
-            'organizationType': 'First Nation',
-            'phoneNumber': '2506517900',
-        }]),
-        'wkt': A_SQUARE,
-        **overrides,
-    }
-    db.session.execute(
-        text("""
-            INSERT INTO cache.pip_consultation_areas (
-                cnsltn_area_guid, cnsltn_area_name, cnsltn_area_mapsource,
-                contact_type, contact_count, contacts, geom
-            ) VALUES (
-                :guid, :name, 'Mapped by EAO', :contact_type, 1,
-                CAST(:contacts AS jsonb),
-                ST_Transform(ST_GeomFromText(:wkt, 4326), 3857)
-            )
-        """),
-        row,
-    )
-    db.session.commit()
-
-
-def test_feature_returns_the_stored_record(app, session):
-    """The tile carries a key; this is what the key is for."""
-    insert_area()
-
-    feature = LocalLayerService.feature(LOCAL_LAYERS[OBJECT_NAME], FEATURE_GUID)
-
-    assert feature['cnsltn_area_name'] == 'Taku River Tlingit First Nation'
-    assert feature['contacts'][0]['phoneNumber'] == '2506517900'
-    assert feature['contact_count'] == 1
-
-
-def test_feature_carries_bounds_in_degrees(app, session):
-    """What the client points the camera with, which no tile could tell it."""
-    insert_area()
-
-    bounds = LocalLayerService.feature(
-        LOCAL_LAYERS[OBJECT_NAME], FEATURE_GUID
-    )['bounds']
-
-    west, south, east, north = bounds
-    assert (round(west), round(south), round(east), round(north)) == (
-        -123, 49, -122, 50,
-    )
+OBJECT_NAME = EAO_OBJECT_NAME
 
 
 def record_load(status: str, loaded_date: str, digest: str = 'a', updated: str = None,
@@ -98,7 +33,7 @@ def record_load(status: str, loaded_date: str, digest: str = 'a', updated: str =
             INSERT INTO cache.local_layer_loads
                 (object_name, status, source_name, source_digest, loaded_date,
                  source_updated_date)
-            VALUES (:object_name, :status, 'PIP_CONSULTATION_AREAS.gpkg', :digest,
+            VALUES (:object_name, :status, 'EAO_PROJECT_DATA.gpkg', :digest,
                     CAST(:loaded_date AS timestamp), CAST(:updated AS timestamp))
         """),
         {'object_name': object_name, 'status': status, 'digest': digest,
@@ -108,7 +43,7 @@ def record_load(status: str, loaded_date: str, digest: str = 'a', updated: str =
 
 
 def last_updated():
-    """Return the date the panel shows for the PIP layer."""
+    """Return the date the panel shows for the EAO layer."""
     return LocalLayerService.last_updated(OBJECT_NAME)
 
 
@@ -172,8 +107,6 @@ def test_last_updated_is_none_for_a_layer_with_nothing_in_it(app, session):
     assert last_updated() is None
 
 
-def test_an_unknown_feature_is_none(app, session):
-    """A key matching nothing is nothing, not an empty record."""
-    assert LocalLayerService.feature(
-        LOCAL_LAYERS[OBJECT_NAME], 'A' * 32
-    ) is None
+def test_a_hosted_layer_serves_no_record(app, session):
+    """Only a live layer has a record behind its features."""
+    assert LocalLayerService.feature(LOCAL_LAYERS[OBJECT_NAME], 'A' * 32) is None

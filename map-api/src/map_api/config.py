@@ -270,7 +270,7 @@ class _Config():  # pylint: disable=too-few-public-methods
     # The EPIC public site, which a project card's "View on EPIC" opens.
     EPIC_PUBLIC_URL = (os.getenv('EPIC_PUBLIC_URL') or 'https://projects.eao.gov.bc.ca').rstrip('/')
 
-    # Serves the hosted PIP layer: favourite, tiles, records and What's here.
+    # Serves PIP, read live from the BCGW: favourite, tiles, records and What's here.
     SHOW_PIP_LAYER = (os.getenv('SHOW_PIP_LAYER') or '').strip().lower() == 'true'
 
     # Limits access-controlled hosted layers to RESTRICTED_LAYER_USERS.
@@ -278,9 +278,7 @@ class _Config():  # pylint: disable=too-few-public-methods
     # Token usernames, <guid>@idir. Stands in for ADAM until it can be read.
     RESTRICTED_LAYER_USERS = parse_csv(os.getenv('RESTRICTED_LAYER_USERS'))
 
-    # Hosted layers read from BCGW Oracle instead of our copy, by object name.
-    LIVE_BCGW_LAYERS = parse_csv(os.getenv('LIVE_BCGW_LAYERS'))
-    # The read-only proxy account they are read with.
+    # The read-only BCGW proxy account PIP is read with.
     BCGW_DB_HOST = os.getenv('BCGW_DB_HOST', '')
     BCGW_DB_PORT = os.getenv('BCGW_DB_PORT') or '1521'
     BCGW_DB_SERVICE = os.getenv('BCGW_DB_SERVICE', '')
@@ -332,7 +330,6 @@ class TestConfig(_Config):  # pylint: disable=too-few-public-methods
     SHOW_PIP_LAYER = True
     RESTRICT_LAYER_ACCESS = False
     RESTRICTED_LAYER_USERS = []
-    LIVE_BCGW_LAYERS = []
     # Blank, so no test can reach the warehouse.
     BCGW_DB_HOST = ''
     BCGW_DB_PASSWORD = ''
