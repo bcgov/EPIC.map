@@ -34,8 +34,8 @@ from map_api.exceptions import ServiceUnavailableError
 from map_api.models.db import db
 from map_api.services.layer_access_service import LayerAccessService
 from map_api.utils.constant import (
-    BC_EXTENT, LIVE_BATCH_AREAS, LIVE_BUILD_WAIT_SECONDS, LIVE_EXTENT_MARGIN_DEGREES, LIVE_OUTLINE_SIMPLIFY_METRES,
-    LIVE_PROVINCE_SIMPLIFY_METRES, LIVE_REFRESH_AHEAD_SECONDS, LIVE_RETRY_SECONDS)
+    BC_EXTENT, LIVE_BATCH_AREAS, LIVE_BUILD_WAIT_SECONDS, LIVE_CACHE_SECONDS, LIVE_EXTENT_MARGIN_DEGREES,
+    LIVE_OUTLINE_SIMPLIFY_METRES, LIVE_PROVINCE_SIMPLIFY_METRES, LIVE_REFRESH_AHEAD_SECONDS, LIVE_RETRY_SECONDS)
 
 from .live import BCGW_SRID, PipReader
 from .live_cache import LiveCache
@@ -165,6 +165,9 @@ LIVE_MIN_ZOOM = 6
 # failed by time.monotonic(), as tiles answer 503 for LIVE_RETRY_SECONDS after.
 _BUILDING = {layer.mvt_layer: threading.Lock() for layer in LOCAL_LAYERS.values() if layer.live_reader}
 _BUILD_FAILED: dict = {}
+# And the province itself, as (areas, read), so a tile need not fetch and decode it all from Redis.
+# Replaced whole, never changed, and dropped when Redis would drop it.
+_PROVINCES: dict = {}
 
 UNCACHED_MESSAGE = 'This layer cannot be drawn this far out just now. Please zoom in or try again.'
 
@@ -207,6 +210,40 @@ def _just_failed(layer: LocalLayer) -> bool:
     """Whether a build failed lately: tiles then answer 503 for a while rather than wait out BCGW."""
     failed = _BUILD_FAILED.get(layer.mvt_layer)
     return failed is not None and time.monotonic() - failed < LIVE_RETRY_SECONDS
+
+
+def _in_memory(layer: LocalLayer) -> Optional[tuple]:
+    """Return the province this pod holds, unless it was read LIVE_CACHE_SECONDS ago."""
+    held = _PROVINCES.get(layer.mvt_layer)
+    return held if held is not None and time.time() - held[1] < LIVE_CACHE_SECONDS else None
+
+
+def _from_redis(layer: LocalLayer) -> Optional[tuple]:
+    """Return the province Redis holds, keeping it in memory."""
+    held = LiveCache.get_rows(_province_key(layer))
+    if held is not None:
+        _hold(layer, held)
+    return held
+
+
+def _hold(layer: LocalLayer, held: tuple) -> None:
+    """Keep a province in memory until LIVE_CACHE_SECONDS after its read, as BCGW agreed to."""
+    name, read = layer.mvt_layer, held[1]
+    timer = threading.Timer(read + LIVE_CACHE_SECONDS - time.time(), _forget, (name, read))
+    timer.daemon = True
+    try:
+        timer.start()
+    except RuntimeError:
+        # Not kept with nothing to drop it on time.
+        return
+    _PROVINCES[name] = held
+
+
+def _forget(name: str, read: float) -> None:
+    held = _PROVINCES.get(name)
+    # A newer copy is left to its own timer.
+    if held is not None and held[1] == read:
+        _PROVINCES.pop(name, None)
 
 
 def _refresh_due(layer: LocalLayer) -> bool:
@@ -317,25 +354,20 @@ class LocalLayerService:
     @classmethod
     def _province(cls, layer: LocalLayer) -> tuple:
         """Return every area simplified, in web mercator with its box, and when: one BCGW read per cache life."""
-        key = _province_key(layer)
-        held = LiveCache.get_rows(key)
+        held = _in_memory(layer) or _from_redis(layer)
         if held is not None:
             return held
-        # With nowhere to hold it, every tile would read the whole province again. Asked before
-        # queuing, so a hung Redis does not time out once per waiting tile in turn.
-        if not LiveCache.answers():
-            raise ServiceUnavailableError(UNCACHED_MESSAGE)
 
         lock = _BUILDING[layer.mvt_layer]
         if not lock.acquire(timeout=LIVE_BUILD_WAIT_SECONDS):  # pylint: disable=consider-using-with
             # The build waited on may have just finished.
-            held = LiveCache.get_rows(key)
+            held = _in_memory(layer) or _from_redis(layer)
             if held is None:
                 raise ServiceUnavailableError(UNCACHED_MESSAGE)
             return held
         try:
             # Built, or failed, by another thread while this one waited.
-            held = LiveCache.get_rows(key)
+            held = _in_memory(layer) or _from_redis(layer)
             if held is None:
                 # Rather than each waiting tile trying an unreachable BCGW again in turn.
                 if _just_failed(layer):
@@ -357,9 +389,9 @@ class LocalLayerService:
         except Exception:  # noqa: B902
             _BUILD_FAILED[layer.mvt_layer] = time.monotonic()
             raise
-        if not LiveCache.put_rows(_province_key(layer), areas, read):
-            # This tile still has it; unheld, every other would build it again.
-            _BUILD_FAILED[layer.mvt_layer] = time.monotonic()
+        _hold(layer, (areas, read))
+        # For other pods and after a restart; this one serves from memory even if Redis will not hold it.
+        LiveCache.put_rows(_province_key(layer), areas, read)
         return areas, read
 
     @classmethod

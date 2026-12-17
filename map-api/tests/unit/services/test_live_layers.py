@@ -51,11 +51,18 @@ class Threads:
     def __init__(self):
         """Start with none."""
         self.started = []
+        self.timers = []
 
     def Thread(self, target, daemon):  # noqa: N802 # pylint: disable=invalid-name
         """Return a thread whose start keeps `target` for the test to run."""
         assert daemon
         return SimpleNamespace(start=lambda: self.started.append(target))
+
+    def Timer(self, interval, function, args):  # noqa: N802 # pylint: disable=invalid-name
+        """Return a timer whose start keeps it for the test to fire."""
+        timer = SimpleNamespace(interval=interval, fire=lambda: function(*args), daemon=False)
+        timer.start = lambda: self.timers.append(timer)
+        return timer
 
 
 @pytest.fixture(autouse=True)
@@ -70,6 +77,14 @@ def threads(monkeypatch):
 def no_failed_build(monkeypatch):
     """Start each test with no recent failure for tiles to fail fast on."""
     monkeypatch.setattr(service_module, '_BUILD_FAILED', {})
+
+
+@pytest.fixture(autouse=True)
+def provinces(monkeypatch):
+    """Start each test with no province in memory, and give the test what is held there."""
+    held = {}
+    monkeypatch.setattr(service_module, '_PROVINCES', held)
+    return held
 
 
 @pytest.fixture()
@@ -296,11 +311,12 @@ def test_a_failed_province_read_is_unavailable_and_holds_nothing(app, session, l
     assert not build_lock.locked()
 
 
-def test_a_province_built_while_waiting_is_not_built_again(app, session):
+def test_a_province_built_while_waiting_is_not_built_again(app, session, provinces):
     """Six cold tiles at once make one read, not six."""
     with province_of([an_area()]):
         LocalLayerService.tile(live_pip(), *LOW_TILES[0])
     held = LiveCache.get_rows(PROVINCE)
+    provinces.clear()
 
     with patch.object(LiveCache, 'get_rows', side_effect=[None, held]), province_of([an_area()]) as batches:
         assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[1])
@@ -358,12 +374,14 @@ def test_a_tile_waits_on_another_s_build_only_so_long(app, session, monkeypatch,
     batches.assert_not_called()
 
 
-def test_a_tile_that_gives_up_waiting_takes_a_province_that_just_landed(app, session, monkeypatch, build_lock):
+def test_a_tile_that_gives_up_waiting_takes_a_province_that_just_landed(
+        app, session, monkeypatch, build_lock, provinces):
     """Rather than answer 503 with a copy now held."""
     monkeypatch.setattr(service_module, 'LIVE_BUILD_WAIT_SECONDS', 0.05)
     with province_of([an_area()]):
         LocalLayerService.tile(live_pip(), *LOW_TILES[0])
     held = LiveCache.get_rows(PROVINCE)
+    provinces.clear()
     build_lock.acquire()
 
     with patch.object(LiveCache, 'get_rows', side_effect=[None, held]), patch(BATCHES) as batches:
@@ -372,29 +390,126 @@ def test_a_tile_that_gives_up_waiting_takes_a_province_that_just_landed(app, ses
     batches.assert_not_called()
 
 
-def test_without_redis_a_low_tile_does_not_queue_for_a_build(app, session, monkeypatch, build_lock):
-    """A hung Redis would otherwise time out once per queued tile, in turn."""
-    monkeypatch.setattr(LiveCache, '_client', FakeRedis(down=True))
-    build_lock.acquire()
-    started = time.monotonic()
+@pytest.mark.parametrize('waited_out', [False, True], ids=['lock taken', 'wait given up'])
+def test_a_province_another_thread_built_is_taken_from_memory(
+        app, session, live_cache, provinces, monkeypatch, waited_out):
+    """Redis need not have it: this pod's build may be the only copy."""
+    class LandedWhileWaiting:
+        """A lock whose wait ends with another thread's build held."""
 
-    with patch(BATCHES) as batches, pytest.raises(ServiceUnavailableError):
+        def acquire(self, timeout):
+            """Hold the other thread's province, and give the lock unless the wait ran out."""
+            provinces['pip_consultation_areas'] = held
+            return bool(timeout) and not waited_out
+
+        def release(self):
+            """Nothing to give back."""
+
+        def locked(self):
+            """Free again, the other build done."""
+            return False
+
+    with province_of([an_area()]):
         LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    held = provinces.pop('pip_consultation_areas')
+    live_cache.values.clear()
+    monkeypatch.setitem(service_module._BUILDING, 'pip_consultation_areas',  # pylint: disable=protected-access
+                        LandedWhileWaiting())
 
-    assert time.monotonic() - started < 1
+    with province_of([an_area()]) as batches:
+        assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+
     batches.assert_not_called()
 
 
-def test_a_province_redis_will_not_hold_is_not_built_again_by_each_tile(app, session, live_cache, monkeypatch):
-    """The tile that built it is drawn; the rest answer 503 until the retry, not read BCGW in turn."""
+def test_a_second_low_tile_takes_the_province_from_memory(app, session):
+    """Not the whole of it from Redis again, decoded for each tile."""
+    with province_of([an_area()]) as batches:
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+        with patch.object(LiveCache, 'get_rows') as get_rows:
+            assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+
+    get_rows.assert_not_called()
+    batches.assert_called_once()
+
+
+def test_a_pod_with_none_in_memory_keeps_redis_s_copy_and_its_read(app, session, live_cache, provinces):
+    """As one just started would: the copy keeps its age, and the next tile does not ask Redis again."""
+    with province_of([an_area()]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    rows, read = LiveCache.get_rows(PROVINCE)
+    LiveCache.put_rows(PROVINCE, rows, read - 9 * 60)
+    provinces.clear()
+
+    LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+
+    (area,), held_read = provinces['pip_consultation_areas']
+    assert area['cnsltn_area_guid'] == GUID
+    assert held_read == read - 9 * 60
+    with patch.object(LiveCache, 'get_rows') as get_rows:
+        LocalLayerService.tile(live_pip(), *LOW_TILES[2])
+    get_rows.assert_not_called()
+
+
+def test_the_province_in_memory_lapses_with_its_read(app, session, live_cache, clock):
+    """Ten minutes from the BCGW read, as in Redis, where it has gone by then too."""
+    with province_of([an_area()]) as batches:
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+        clock.now += LIVE_CACHE_SECONDS
+        live_cache.values.clear()
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert batches.call_count == 2
+
+
+def test_a_province_is_dropped_from_memory_when_its_ten_minutes_are_up(app, session, threads, provinces, clock):
+    """Whether or not a tile asks for it again."""
+    with province_of([an_area()]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    timer, = threads.timers
+    assert timer.interval == LIVE_CACHE_SECONDS
+    assert timer.daemon
+    timer.fire()
+    assert not provinces
+
+
+def test_a_newer_province_is_left_by_the_old_one_s_timer(app, session, live_cache, threads, provinces, clock):
+    """It has its own."""
+    with province_of([an_area()]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+        clock.now += LIVE_CACHE_SECONDS
+        live_cache.values.clear()
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    old, new = threads.timers
+    old.fire()
+    assert provinces['pip_consultation_areas'][1] == clock.now
+    new.fire()
+    assert not provinces
+
+
+def test_a_province_with_no_timer_to_drop_it_is_not_kept(app, session, threads, provinces, monkeypatch):
+    """The tile is still drawn."""
+    def refuse():
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threads, 'Timer', lambda *args: SimpleNamespace(start=refuse))
+    with province_of([an_area()]):
+        assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert not provinces
+
+
+def test_a_province_redis_will_not_hold_is_served_from_memory(app, session, live_cache, monkeypatch):
+    """Every tile is drawn from the one build, not each a read of BCGW in turn."""
     def refuse(*args, **kwargs):
         raise redis.ResponseError("OOM command not allowed when used memory > 'maxmemory'.")
 
     monkeypatch.setattr(live_cache, 'set', refuse)
     with province_of([an_area()]) as batches:
-        assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[0])
-        with pytest.raises(ServiceUnavailableError):
-            LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+        for tile in LOW_TILES:
+            assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *tile)
 
     batches.assert_called_once()
 
@@ -438,12 +553,11 @@ def test_a_low_tile_is_sent_only_the_areas_it_meets(app, session):
     assert encode.call_args.args[3]['cnsltn_area_guid'] == [GUID]
 
 
-def test_a_low_tile_lives_no_longer_than_the_province_it_was_cut_from(app, session, live_cache):
+def test_a_low_tile_lives_no_longer_than_the_province_it_was_cut_from(app, session, live_cache, clock):
     """Nine minutes into the province's ten, its tiles get one."""
     with province_of([an_area()]):
         LocalLayerService.tile(live_pip(), *LOW_TILES[0])
-    rows, read = LiveCache.get_rows(PROVINCE)
-    LiveCache.put_rows(PROVINCE, rows, read - 9 * 60)
+    clock.now += 9 * 60
 
     LocalLayerService.tile(live_pip(), *LOW_TILES[1])
 
@@ -458,7 +572,7 @@ def test_a_province_read_ten_minutes_ago_is_not_held(app, session, live_cache):
 
 
 def test_an_ageing_province_is_rebuilt_in_the_background_while_still_served(
-        app, session, live_cache, threads, build_lock):
+        app, session, live_cache, threads, build_lock, provinces):
     """Checked on a held tile too, since a view that stays put asks for nothing new."""
     first = ageing_province(live_cache, LIVE_REFRESH_AHEAD_SECONDS)
 
@@ -471,6 +585,8 @@ def test_an_ageing_province_is_rebuilt_in_the_background_while_still_served(
     batches.assert_called_once()
     (held,), _ = LiveCache.get_rows(PROVINCE)
     assert held['cnsltn_area_name'] == 'Renamed'
+    (in_memory,), _ = provinces['pip_consultation_areas']
+    assert in_memory['cnsltn_area_name'] == 'Renamed'
     assert not build_lock.locked()
 
 
@@ -596,14 +712,15 @@ def test_without_redis_a_tile_is_read_live(app, session, monkeypatch):
         assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *TILE)
 
 
-def test_without_redis_low_zooms_are_unavailable_unasked(app, session, monkeypatch):
-    """Else every zoomed-out tile would read the whole province again."""
+def test_without_redis_low_zooms_are_built_once_and_held_in_memory(app, session, monkeypatch):
+    """Not a read of the whole province for every zoomed-out tile."""
     monkeypatch.setattr(LiveCache, '_client', FakeRedis(down=True))
 
-    with patch(BATCHES) as batches, pytest.raises(ServiceUnavailableError):
-        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    with province_of([an_area()]) as batches:
+        for tile in LOW_TILES:
+            assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *tile)
 
-    batches.assert_not_called()
+    batches.assert_called_once()
 
 
 def test_a_live_tile_is_not_stored_by_the_browser(app, client, jwt, session):
