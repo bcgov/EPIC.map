@@ -32,9 +32,9 @@ class LiveCache:
             return None
 
     @classmethod
-    def put(cls, key: str, value: bytes, read: Optional[float] = None) -> None:
+    def put(cls, key: str, value: bytes, read: float) -> None:
         """Hold `value` under `key` until LIVE_CACHE_SECONDS after `read`, the BCGW read it came from."""
-        seconds = int(LIVE_CACHE_SECONDS - (time.time() - read)) if read else LIVE_CACHE_SECONDS
+        seconds = int(LIVE_CACHE_SECONDS - (time.time() - read))
         if seconds < 1:
             return
         try:

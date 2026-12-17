@@ -17,7 +17,7 @@ from map_api.services.local_layer_service.live import PipReader
 import map_api.services.local_layer_service.live_cache as cache_module
 from map_api.services.local_layer_service.live_cache import LiveCache
 from map_api.services.selection import Selection
-from map_api.utils.constant import LIVE_CACHE_SECONDS
+from map_api.utils.constant import LIVE_CACHE_SECONDS, LIVE_CACHE_TIMEOUT_SECONDS
 from tests.utilities.factory_utils import factory_auth_header, factory_user, restrict_layers
 from tests.utilities.fake_redis import FakeRedis
 
@@ -179,6 +179,17 @@ def test_a_tile_is_held_ten_minutes_from_its_read(app, live_cache):
         LiveCache.put('tile/b', b'ten minutes old', time.time() - LIVE_CACHE_SECONDS)
 
     assert live_cache.expiries == {'live:tile/a': pytest.approx(60, abs=2)}
+
+
+def test_the_redis_client_keeps_tiles_as_bytes_and_gives_up_quickly(app, monkeypatch):
+    """A decoding client would make every hit a 500; one with no timeout would hang on a stuck Redis."""
+    monkeypatch.setattr(LiveCache, '_client', None)
+
+    with app.app_context():
+        options = LiveCache._redis().connection_pool.connection_kwargs  # pylint: disable=protected-access
+
+    assert not options.get('decode_responses')
+    assert options['socket_timeout'] == options['socket_connect_timeout'] == LIVE_CACHE_TIMEOUT_SECONDS
 
 
 def test_without_redis_a_tile_is_read_live(app, session, monkeypatch):
