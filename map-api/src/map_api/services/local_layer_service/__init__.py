@@ -22,6 +22,7 @@ construction, where a vector tile is drawn by the client - which is why the
 """
 
 import math
+import time
 from typing import NamedTuple, Optional
 
 from flask import current_app
@@ -32,6 +33,7 @@ from map_api.services.layer_access_service import LayerAccessService
 from map_api.utils.constant import BC_EXTENT, LIVE_EXTENT_MARGIN_DEGREES, LIVE_OUTLINE_SIMPLIFY_METRES
 
 from .live import BCGW_SRID, PipReader
+from .live_cache import LiveCache
 
 
 class LocalLayer(NamedTuple):
@@ -200,10 +202,22 @@ class LocalLayerService:
 
     @classmethod
     def _live_tile(cls, layer: LocalLayer, z: int, x: int, y: int) -> bytes:
-        """Build a tile from the BCGW. Nothing below the zoom that needs a simplified copy."""
+        """Build a tile from the BCGW, or take it from the cache. Nothing below zoom 9."""
         if z < GENERALIZED_BELOW_ZOOM or not _is_near_bc(z, x, y):
             return b''
 
+        key = f'tile/{layer.mvt_layer}/{z}/{x}/{y}'
+        tile = LiveCache.get(key)
+        if tile is None:
+            # Counted from the read, so nothing is held past BCGW's limit.
+            read = time.time()
+            tile = cls._read_live_tile(layer, z, x, y)
+            LiveCache.put(key, tile, read)
+        return tile
+
+    @classmethod
+    def _read_live_tile(cls, layer: LocalLayer, z: int, x: int, y: int) -> bytes:
+        """Build a tile from the areas the BCGW has in it."""
         address = {'z': z, 'x': x, 'y': y}
         # Segmentized because a straight tile edge is a curve in Albers.
         box = db.session.execute(

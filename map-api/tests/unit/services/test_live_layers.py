@@ -1,6 +1,8 @@
 """Tests for hosted layers read from the BCGW: stubbed Oracle rows, real PostGIS."""
+import time
 from datetime import datetime
 from http import HTTPStatus
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -12,8 +14,12 @@ from map_api.schemas.local_layer import LocalLayerFeatureSchema
 from map_api.services.local_layer_service import (
     LOCAL_LAYERS, MVT_BUFFER, MVT_EXTENT, PIP_OBJECT_NAME, LocalLayerService, _is_near_bc)
 from map_api.services.local_layer_service.live import PipReader
+import map_api.services.local_layer_service.live_cache as cache_module
+from map_api.services.local_layer_service.live_cache import LiveCache
 from map_api.services.selection import Selection
+from map_api.utils.constant import LIVE_CACHE_SECONDS, LIVE_CACHE_TIMEOUT_SECONDS
 from tests.utilities.factory_utils import factory_auth_header, factory_user, restrict_layers
+from tests.utilities.fake_redis import FakeRedis
 
 
 GUID = '44AD0BF7899D42CDBFC9597FA963A1CE'
@@ -40,6 +46,12 @@ def albers_wkb(wkt=A_SQUARE):
     return bytes(db.session.execute(
         text('SELECT ST_AsBinary(ST_Transform(ST_GeomFromText(:wkt, 4326), 3005))'), {'wkt': wkt}
     ).scalar())
+
+
+def an_area(wkt=A_SQUARE):
+    """Return one area as Oracle's tile queries send it."""
+    return {'cnsltn_area_guid': GUID, 'cnsltn_area_name': 'Taku River Tlingit First Nation',
+            'contact_count': 2, 'shape': albers_wkb(wkt)}
 
 
 def contact_row(**overrides):
@@ -103,9 +115,7 @@ def test_only_tiles_near_bc_are_worth_asking_for(tile, near):
 
 def test_a_live_tile_holds_the_areas_oracle_returned(app, session):
     """Projected, encoded, and carrying what the style matches on."""
-    area = {'cnsltn_area_guid': GUID, 'cnsltn_area_name': 'Taku River Tlingit First Nation',
-            'contact_count': 2, 'shape': albers_wkb()}
-    with patch(ROWS, return_value=[area]) as rows:
+    with patch(ROWS, return_value=[an_area()]) as rows:
         tile = LocalLayerService.tile(live_pip(), *TILE)
 
     assert b'Taku River Tlingit First Nation' in tile
@@ -119,15 +129,87 @@ def test_a_live_tile_holds_the_areas_oracle_returned(app, session):
 
 
 @pytest.mark.parametrize('tile', [(8, 40, 87), (9, 256, 170)])
-def test_a_live_tile_too_far_out_or_away_is_empty_unasked(app, session, tile):
-    """Below zoom 9 there is no simplified copy to draw."""
+def test_a_live_tile_too_far_out_or_away_is_empty_unasked(app, session, tile, live_cache):
+    """Below zoom 9 there is no simplified copy to draw; nor is either worth holding."""
     with patch(ROWS) as rows:
         assert LocalLayerService.tile(live_pip(), *tile) == b''
 
     rows.assert_not_called()
+    assert live_cache.values == {}
 
 
-def test_a_live_record_is_measured_and_fits_the_schema(app, session):
+def test_a_live_tile_is_read_once_per_cache_life(app, session, live_cache):
+    """BCGW agreed to Redis holding one for ten minutes at most."""
+    with patch(ROWS, return_value=[an_area()]) as rows:
+        first = LocalLayerService.tile(live_pip(), *TILE)
+        second = LocalLayerService.tile(live_pip(), *TILE)
+
+    assert second == first
+    rows.assert_called_once()
+    # Counted from the read, so a little under.
+    expiry, = live_cache.expiries.values()
+    assert LIVE_CACHE_SECONDS - 2 <= expiry <= LIVE_CACHE_SECONDS <= 10 * 60
+
+
+def test_an_empty_live_tile_is_held_too(app, session):
+    """Asking again would find nothing again."""
+    with patch(ROWS, return_value=[]) as rows:
+        assert LocalLayerService.tile(live_pip(), *TILE) == b''
+        assert LocalLayerService.tile(live_pip(), *TILE) == b''
+
+    rows.assert_called_once()
+
+
+def test_a_slow_read_leaves_the_tile_less_time(app, session, live_cache, monkeypatch):
+    """Its ten minutes count from the BCGW read, not from when it is stored."""
+    stored = time.time() + 5 * 60
+    monkeypatch.setattr(cache_module, 'time', SimpleNamespace(time=lambda: stored))
+
+    with patch(ROWS, return_value=[an_area()]):
+        LocalLayerService.tile(live_pip(), *TILE)
+
+    expiry, = live_cache.expiries.values()
+    assert expiry == pytest.approx(LIVE_CACHE_SECONDS - 5 * 60, abs=2)
+
+
+def test_a_tile_is_held_ten_minutes_from_its_read(app, live_cache):
+    """Not from when it was stored, so a slow build does not stretch BCGW's limit."""
+    with app.app_context():
+        LiveCache.put('tile/a', b'nine minutes old', time.time() - 9 * 60)
+        LiveCache.put('tile/b', b'ten minutes old', time.time() - LIVE_CACHE_SECONDS)
+
+    assert live_cache.expiries == {'live:tile/a': pytest.approx(60, abs=2)}
+
+
+def test_the_redis_client_keeps_tiles_as_bytes_and_gives_up_quickly(app, monkeypatch):
+    """A decoding client would make every hit a 500; one with no timeout would hang on a stuck Redis."""
+    monkeypatch.setattr(LiveCache, '_client', None)
+
+    with app.app_context():
+        options = LiveCache._redis().connection_pool.connection_kwargs  # pylint: disable=protected-access
+
+    assert not options.get('decode_responses')
+    assert options['socket_timeout'] == options['socket_connect_timeout'] == LIVE_CACHE_TIMEOUT_SECONDS
+
+
+def test_without_redis_a_tile_is_read_live(app, session, monkeypatch):
+    """A cache that is down costs speed, not the map."""
+    monkeypatch.setattr(LiveCache, '_client', FakeRedis(down=True))
+
+    with patch(ROWS, return_value=[an_area()]):
+        assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *TILE)
+
+
+def test_a_live_tile_is_not_stored_by_the_browser(app, client, jwt, session):
+    """Redis holds it as long as BCGW allows, so the browser may add nothing."""
+    with patch(ROWS, return_value=[an_area()]):
+        response = client.get(f'{ENDPOINT}/tiles/9/81/175', headers=factory_auth_header(jwt))
+
+    assert response.status_code == HTTPStatus.OK
+    assert 'no-store' in response.headers['Cache-Control']
+
+
+def test_a_live_record_is_measured_and_fits_the_schema(app, session, live_cache):
     """Area, perimeter and bounds are ours; the shape itself is not served."""
     with patch(ROWS, side_effect=[[contact_row(contact_guid='C1')], [{'shape': albers_wkb()}]]):
         feature = LocalLayerService.feature(live_pip(), GUID)
@@ -139,6 +221,8 @@ def test_a_live_record_is_measured_and_fits_the_schema(app, session):
     assert served['areaSquareMetres'] == pytest.approx(81_300_000, rel=0.01)
     assert served['updatedDate'] == '2026-09-29'
     assert served['contactCount'] == 1
+    # Contacts are never held.
+    assert live_cache.values == {}
 
 
 def insert_footprint(feature_id, wkt):
@@ -157,7 +241,7 @@ def insert_footprint(feature_id, wkt):
     )
 
 
-def test_a_live_search_sends_one_outline_and_caps_the_list(app, session):
+def test_a_live_search_sends_one_outline_and_caps_the_list(app, session, live_cache):
     """Overlapping footprints are merged: Oracle refuses a shape that overlaps itself."""
     insert_footprint('{F1}', A_SQUARE)
     insert_footprint('{F2}', A_SQUARE)
@@ -175,6 +259,7 @@ def test_a_live_search_sends_one_outline_and_caps_the_list(app, session):
     # Oracle wants counterclockwise rings, and an outline longer than a string as a CLOB.
     assert db.session.execute(text('SELECT ST_IsPolygonCCW(ST_GeomFromText(:wkt))'), {'wkt': sent['outline']}).scalar()
     assert sent['clobs'] == ('outline',)
+    assert live_cache.values == {}
 
 
 def test_a_live_search_of_nothing_is_not_sent(app, session):

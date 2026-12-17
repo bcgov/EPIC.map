@@ -22,6 +22,8 @@ from sqlalchemy.orm import scoped_session, sessionmaker
 from map_api import create_app, setup_jwt_manager
 from map_api.auth import jwt as _jwt
 from map_api.models import db as _db
+from map_api.services.local_layer_service.live_cache import LiveCache
+from tests.utilities.fake_redis import FakeRedis
 
 
 @pytest.fixture(scope='session')
@@ -148,6 +150,14 @@ def auto(app):
     no keycloak container - is involved.
     """
     setup_jwt_manager(app, _jwt)
+
+
+@pytest.fixture(autouse=True)
+def live_cache(monkeypatch):
+    """Give every test an empty live layer cache, so no tile outlives it."""
+    fake = FakeRedis()
+    monkeypatch.setattr(LiveCache, '_client', fake)
+    return fake
 
 
 @pytest.fixture()

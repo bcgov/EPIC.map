@@ -136,8 +136,9 @@ class LocalLayerTile(Resource):
         # here because the app default is no-store, which would refetch every
         # tile on every pan; empty ones too, as they are most of the grid.
         # Private because the response is authenticated. A restricted layer
-        # keeps no-store, so nothing outlives the user's access.
-        if not is_access_checked(object_name):
+        # keeps no-store, so nothing outlives the user's access. So does a live
+        # one: Redis already holds it as long as BCGW allows.
+        if not is_access_checked(object_name) and not layer.live_reader:
             response.headers['Cache-Control'] = (
                 f'private, max-age={LOCAL_TILE_CACHE_SECONDS}'
             )

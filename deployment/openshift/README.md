@@ -75,8 +75,9 @@ This prompts for the password, so it stays out of your shell history:
 
 Then set `showPipLayer: true` and upgrade the chart. Without the secret, PIP answers 503. It sits
 behind the same Track-role gate as the rest of the API, and `restrictLayerAccess` narrows it to
-named users. It draws from zoom 9. Its colours come from the ingest's `pip` job, which loads only
-the `.lyrx`, so leave that running.
+named users. It draws from zoom 9. Its tiles are held in `map-redis` for 10 minutes, the most BCGW
+agreed to, and never by the browser; without `map-redis` they are read live every time. Its colours
+come from the ingest's `pip` job, which loads only the `.lyrx`, so leave that running.
 
 ## Creating `map-ingest-s3`
 
