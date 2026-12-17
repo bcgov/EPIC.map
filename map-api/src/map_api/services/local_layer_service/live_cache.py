@@ -34,17 +34,15 @@ class LiveCache:
             return None
 
     @classmethod
-    def put(cls, key: str, value: bytes, read: float) -> bool:
-        """Hold `value` under `key` until LIVE_CACHE_SECONDS after `read`, the BCGW read it came from; True if held."""
+    def put(cls, key: str, value: bytes, read: float) -> None:
+        """Hold `value` under `key` until LIVE_CACHE_SECONDS after `read`, the BCGW read it came from."""
         seconds = int(LIVE_CACHE_SECONDS - (time.time() - read))
         if seconds < 1:
-            return False
+            return
         try:
             cls._redis().set(PREFIX + key, value, ex=seconds)
         except redis.RedisError as exc:
             cls._warn('write', exc)
-            return False
-        return True
 
     @classmethod
     def get_rows(cls, key: str) -> Optional[Tuple[list, float]]:
@@ -56,9 +54,9 @@ class LiveCache:
         return [{**row, 'shape': base64.b64decode(row['shape'])} for row in held['rows']], held['read']
 
     @classmethod
-    def put_rows(cls, key: str, rows: list, read: float) -> bool:
-        """Hold rows of JSON values plus a bytes `shape`, read from the BCGW at `read`; True if held."""
-        return cls.put(key, json.dumps({
+    def put_rows(cls, key: str, rows: list, read: float) -> None:
+        """Hold rows of JSON values plus a bytes `shape`, read from the BCGW at `read`."""
+        cls.put(key, json.dumps({
             'read': read,
             'rows': [{**row, 'shape': base64.b64encode(row['shape']).decode()} for row in rows],
         }).encode(), read)
@@ -73,15 +71,6 @@ class LiveCache:
             return None
         # Negative when the key is gone or has no expiry.
         return left if left >= 0 else None
-
-    @classmethod
-    def answers(cls) -> bool:
-        """Whether Redis can be reached."""
-        try:
-            return bool(cls._redis().ping())
-        except redis.RedisError as exc:
-            cls._warn('reach', exc)
-            return False
 
     @classmethod
     def _redis(cls) -> redis.Redis:

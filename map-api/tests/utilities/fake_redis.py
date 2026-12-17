@@ -30,11 +30,6 @@ class FakeRedis:
             return -2
         return -1 if self.expiries[key] is None else self.expiries[key]
 
-    def ping(self):
-        """Answer, unless down."""
-        self._answer()
-        return True
-
     def _answer(self):
         if self.down:
             raise redis.ConnectionError('Error 111 connecting to map-redis:6379. Connection refused.')
