@@ -30,6 +30,8 @@ from tests.utilities.factory_utils import SECOND_AUTH_GUID, TEST_AUTH_GUID, fact
 OBJECT_NAME = 'WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP'
 TILE_ENDPOINT = f'/api/local/layers/{OBJECT_NAME}/tiles/9/74/165'
 STYLE_ENDPOINT = f'/api/local/layers/{OBJECT_NAME}/style'
+# PIP is read live, so its tiles are never browser-cached.
+EAO_TILE_ENDPOINT = '/api/local/layers/EAO.PROJECT_DATA/tiles/9/74/165'
 
 TILE_SERVICE = 'map_api.resources.local_layer.LocalLayerService.tile'
 STYLE_SERVICE = 'map_api.resources.local_layer.LocalLayerService.style'
@@ -99,7 +101,7 @@ def test_an_empty_tile_is_no_content(app, client, jwt, session):
 def test_a_tile_is_cacheable(app, client, jwt, session):
     """The application's default is no-store, which would refetch on every pan."""
     with patch(TILE_SERVICE, return_value=A_TILE):
-        response = client.get(TILE_ENDPOINT, headers=factory_auth_header(jwt))
+        response = client.get(EAO_TILE_ENDPOINT, headers=factory_auth_header(jwt))
 
     assert 'no-store' not in response.headers['Cache-Control']
     assert 'private' in response.headers['Cache-Control']
@@ -108,7 +110,7 @@ def test_a_tile_is_cacheable(app, client, jwt, session):
 def test_an_empty_tile_is_cacheable(app, client, jwt, session):
     """Empty is most of the grid, so a no-store 204 is refetched on every pan."""
     with patch(TILE_SERVICE, return_value=b''):
-        response = client.get(TILE_ENDPOINT, headers=factory_auth_header(jwt))
+        response = client.get(EAO_TILE_ENDPOINT, headers=factory_auth_header(jwt))
 
     assert response.status_code == HTTPStatus.NO_CONTENT
     assert 'no-store' not in response.headers['Cache-Control']
