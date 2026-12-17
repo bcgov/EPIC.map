@@ -378,3 +378,20 @@ LIVE_CACHE_SECONDS = 10 * 60
 
 # How long one Redis call may take before the cache is skipped.
 LIVE_CACHE_TIMEOUT_SECONDS = 0.5
+
+# Simplification of the province-wide copy below zoom 9, in metres in BC Albers:
+# the hosted copy's 250 in EPSG:3857, on the ground at 54N.
+LIVE_PROVINCE_SIMPLIFY_METRES = 150
+
+# Areas read and simplified at a time when building that copy: about 30 MB at the peak, measured.
+LIVE_BATCH_AREAS = 10
+
+# How long before that copy expires it is rebuilt in the background, while zoomed-out tiles are asked for.
+LIVE_REFRESH_AHEAD_SECONDS = 2 * 60
+
+# How long a zoomed-out tile waits on another's build of that copy before answering 503, about three
+# builds. A cap per tile, not on the queue: while BCGW stays slow, each waiting tile holds a thread this long.
+LIVE_BUILD_WAIT_SECONDS = 10
+
+# After a failed build, zoomed-out tiles answer 503 this long rather than each wait out BCGW again.
+LIVE_RETRY_SECONDS = 30
