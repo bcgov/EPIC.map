@@ -59,8 +59,9 @@ it stays in the secret and out of this repo:
 
 ## Creating `map-bcgw`
 
-Only where `bcgw.liveLayers` is set. Holds the read-only BCGW proxy account. Use the matching
-database in each environment: Delivery in dev, Test in test, Production in prod.
+Only where `showPipLayer` is true: PIP is read live from the BCGW with the read-only proxy account
+this holds. Use the matching database in each environment: Delivery in dev, Test in test,
+Production in prod.
 This prompts for the password, so it stays out of your shell history:
 
     read -rsp 'Proxy password: ' BCGW_PW && echo
@@ -72,10 +73,10 @@ This prompts for the password, so it stays out of your shell history:
       --from-literal=BCGW_DB_PASSWORD="$BCGW_PW"
     unset BCGW_PW
 
-Then set `bcgw.liveLayers` and upgrade the chart. Without the secret, PIP answers 503. It sits
+Then set `showPipLayer: true` and upgrade the chart. Without the secret, PIP answers 503. It sits
 behind the same Track-role gate as the rest of the API, and `restrictLayerAccess` narrows it to
-named users. PIP read live draws from zoom 9, not 6. Its style still comes from the ingest, so
-leave that running.
+named users. It draws from zoom 9. Its colours come from the ingest's `pip` job, which loads only
+the `.lyrx`, so leave that running.
 
 ## Creating `map-ingest-s3`
 
@@ -156,8 +157,7 @@ for the dev, test and prod default service accounts, which already covers a new 
 
 **2. Deploy `map-api` itself from a build that includes the ingest work.** The Deployment's
 `pre-hook` initContainer runs `flask db upgrade`, which is what creates the `cache` schema,
-`cache.pip_consultation_areas`, `cache.eao_project_data`, `cache.local_layer_loads` and
-`cache.local_layer_styles`. A CronJob that runs before that exits 2 on a missing table -
+`cache.eao_project_data`, `cache.local_layer_loads` and `cache.local_layer_styles`. A CronJob that runs before that exits 2 on a missing table -
 correctly, but confusingly.
 
 **3. Create `map-ingest-s3`** in that namespace, as above.

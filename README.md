@@ -92,7 +92,8 @@ and the "What the widget does not do" section of the map's README is the reasoni
 ### The BCGW connection (proposed)
 
 `map-api` will read restricted BCGW layers through a read-only proxy account, checking each user's
-access first. This is the planned setup.
+access first. This is the planned setup. Until the ADAM check is in place, PIP is read this way
+for any user with a Track role, as the hosted copy it replaces was.
 
 ![How EPIC.map will read restricted BCGW layers](docs/bcgw-architecture.svg)
 

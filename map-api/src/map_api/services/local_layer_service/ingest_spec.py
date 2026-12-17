@@ -97,18 +97,19 @@ class IngestSpec:  # pylint: disable=too-many-instance-attributes
     # The name the rest of the application knows this layer by. Must be a key of
     # LOCAL_LAYERS.
     object_name: str
-    # Directory under scripts/sql/ holding validate.sql, transform.sql and the
-    # per-source selects. Fixed filenames, so the spec does not carry them.
-    sql_dir: str
-    # Read in order. The first is staged with -overwrite and the rest -append,
-    # which is how three shapefiles land in one staging table.
-    sources: Tuple[SourceLayer, ...]
     # Distinct per layer: a shared key makes one layer's load look, to
     # another's, like a second copy of itself - a silent no-op on a schedule.
     lock_key: int
-    identity: RowIdentity
+    # Directory under scripts/sql/ holding validate.sql, transform.sql and the
+    # per-source selects. Fixed filenames, so the spec does not carry them.
+    sql_dir: Optional[str] = None
+    # Read in order. The first is staged with -overwrite and the rest -append,
+    # which is how three shapefiles land in one staging table. Empty for a
+    # layer read live, whose ingest loads only its .lyrx.
+    sources: Tuple[SourceLayer, ...] = ()
+    identity: Optional[RowIdentity] = None
     # What a row of this layer is, for the sentences the guard writes.
-    noun: str
+    noun: str = ''
     # The staged column whose distinct values the .lyrx's classes are checked
     # against. None where the style is ours: there is no delivered file that
     # could key on the wrong field.
@@ -127,6 +128,11 @@ class IngestSpec:  # pylint: disable=too-many-instance-attributes
     track_history: bool = False
 
     @property
+    def styles_only(self) -> bool:
+        """Whether only the style is loaded, the rows being read live from the BCGW."""
+        return not self.sources
+
+    @property
     def staging_table(self) -> str:
         """Where ogr2ogr puts the extract before it is checked."""
         return f'cache.{self.sql_dir}_src'
@@ -139,35 +145,11 @@ class IngestSpec:  # pylint: disable=too-many-instance-attributes
 
 PIP_CONSULTATION_AREAS = IngestSpec(
     object_name='WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP',
-    sql_dir='pip_consultation_areas',
-    sources=(
-        SourceLayer(
-            # The GeoPackage also carries FirstNationsLabels, a byte-for-byte
-            # duplicate; the select names this one in its FROM.
-            name='FirstNationsOutlines',
-            select='source_select.sql',
-            geometry_type='MULTIPOLYGON',
-        ),
-    ),
     lock_key=0x9195C0A5,
-    identity=RowIdentity(
-        key='cnsltn_area_guid',
-        label='cnsltn_area_name',
-        # The extract is an area x contact join: 415 rows carrying 298 areas.
-        fold_duplicates=True,
-    ),
-    noun='consultation areas',
-    style_coverage_column='cnsltn_area_name',
-    # Renamed from what EAO exports (FirstNationsData.gpkg and 'First Nations
-    # PIP Consultation Areas - Outlined.lyrx') so the pair reads as a pair and
-    # no key carries spaces. This is the convention EAO publishes to, not one
-    # read off the bucket: confirm it with the GIS team before enabling the
-    # CronJob anywhere the map is relied on.
-    # Exported from BCGW Oracle, not TSAT, whose shapefile route cuts column names.
-    s3=S3Source(
-        sources=('gis_db/PIP_CONSULTATION_AREAS.gpkg',),
-        lyrx='gis_db/PIP_CONSULTATION_AREAS.lyrx',
-    ),
+    # The areas are read live from the BCGW, so only the custodian's colours
+    # are loaded: one per area name, as iMap draws them. An area the .lyrx has
+    # no class for draws in its default symbol.
+    s3=S3Source(sources=(), lyrx='gis_db/PIP_CONSULTATION_AREAS.lyrx'),
 )
 
 
@@ -289,7 +271,7 @@ def _check_style(name: str, spec: IngestSpec):
             )
         return
 
-    if spec.style_coverage_column is None:
+    if spec.style_coverage_column is None and not spec.styles_only:
         raise RuntimeError(
             f'ingest spec {name!r} translates a delivered .lyrx but names no '
             f'coverage column, so a style keying on the wrong field would load'
@@ -298,6 +280,27 @@ def _check_style(name: str, spec: IngestSpec):
         raise RuntimeError(
             f'ingest spec {name!r} fetches from S3 and needs a .lyrx, but '
             f'names no key for one'
+        )
+
+
+def _check_rows(name: str, spec: IngestSpec):
+    """Fail at import on a spec that would load rows for a live layer, or none for a hosted one."""
+    live = LOCAL_LAYERS[spec.object_name].live_reader is not None
+    if not live:
+        if spec.styles_only or spec.sql_dir is None or spec.identity is None:
+            raise RuntimeError(
+                f'ingest spec {name!r} fills a table, so it needs sources, sql_dir and identity'
+            )
+        return
+
+    if not spec.styles_only or (spec.s3 is not None and spec.s3.sources):
+        raise RuntimeError(
+            f'ingest spec {name!r} names rows for {spec.object_name}, which is read live from the BCGW'
+        )
+    if spec.owns_style or spec.track_history:
+        raise RuntimeError(
+            f'ingest spec {name!r} loads only a delivered .lyrx, so it can neither own its style '
+            f'nor track history'
         )
 
 
@@ -320,6 +323,7 @@ def _check_specs():
                 f'lock key {spec.lock_key:#x}'
             )
         keys[spec.lock_key] = name
+        _check_rows(name, spec)
         _check_s3(name, spec)
         _check_style(name, spec)
 

@@ -142,9 +142,9 @@ class LocalContactSchema(Schema):
     the data custodian asks for it.
 
     Each field is declared through _contact_field, which names it once: the
-    blob transform.sql writes is keyed in camelCase and goes out that way, so
-    the stored key and the wire key are the same string, and the attribute
-    beside it is snake_case because the rest of this module is.
+    record PipReader builds is keyed in camelCase and goes out that way, so
+    its key and the wire key are the same string, and the attribute beside it
+    is snake_case because the rest of this module is.
     """
 
     class Meta:  # pylint: disable=too-few-public-methods

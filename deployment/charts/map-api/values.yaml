@@ -83,7 +83,7 @@ epicTrack:
 epicPublic:
   url: https://projects.eao.gov.bc.ca
 
-# Serves the hosted PIP layer; environments opt in.
+# Serves PIP, read live from the BCGW; environments opt in. Needs bcgw.secret.
 showPipLayer: false
 
 # Limits restricted layers to the users in RESTRICTED_LAYER_USERS; everyone else gets a 404.
@@ -92,9 +92,6 @@ restrictLayerAccess: false
 bcgw:
   # Created by hand in the namespace: the proxy account's connection details.
   secret: map-bcgw
-  # Object names read from BCGW Oracle instead of our copy, comma separated.
-  # Needs the secret above. Behind the same Track gate as the rest of the API.
-  liveLayers: ""
 
 # A rollout surges a second pod before dropping the old one. Environments with
 # quota headroom keep that; see values.dev.yaml for the namespace that doesn't.
@@ -119,6 +116,7 @@ ingest:
   # layer's. Roughly 02:00 Pacific either way - after any overnight re-export,
   # early enough that a failure is found during the working day.
   layers:
+    # PIP's .lyrx only; its areas are read live.
     - layer: pip
       schedule: "0 9 * * *"
     - layer: eao

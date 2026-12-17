@@ -115,31 +115,30 @@ environments — see `DOCS_ENABLED` in `resources/__init__.py`.
 
 ## Loading hosted layers
 
-Some layers live in the BC Geographic Warehouse, which this API cannot reach, so EAO exports
-them: the features as a GeoPackage and the symbology as a `.lyrx` beside it, because no GIS
-interchange format carries both. `scripts/ingest_local_layer.py` loads a pair into PostGIS.
+EAO's project footprints are delivered as a GeoPackage, and `scripts/ingest_local_layer.py` loads
+it into PostGIS. EAO's style is ours, in code.
 
-PIP is exported in ArcGIS Pro straight from the BCGW Oracle connection to a GeoPackage, with the
-layer named `FirstNationsOutlines`. TSAT's export goes through a shapefile, which cuts the column
-names to 10 characters; the ingest refuses one and says why.
+PIP is read live from the BCGW with the proxy account (see `SHOW_PIP_LAYER` in `sample.env`), so
+nothing of it is stored here but its colours. Those come from the `.lyrx` EAO delivers, and the
+`pip` job loads that file alone.
 
 There are two ways in, and past the download they are one code path, so what you rehearse
 locally is what runs in the cluster.
 
-> `make ingest-pip PIP_SOURCE=... PIP_LYRX=...`
+> `make ingest-local-layer LAYER=eao SOURCE=...`, `make ingest-pip PIP_LYRX=...`
 >
 > Loads files that are already on your machine: what somebody emailed you.
-> `make ingest-pip-dry-run` stages and checks them, reports what would change, and rolls back.
+> The `-dry-run` targets check them, report what would change, and roll back.
 
-> `make ingest-pip-s3`
+> `make ingest-local-layer-s3 LAYER=eao`, `make ingest-pip-s3`
 >
-> Fetches the delivery from object storage and loads that. No paths: which keys this layer is
+> Fetches the delivery from object storage and loads that. No paths: which keys a layer is
 > delivered as lives in `local_layer_service/ingest_spec.py`, so moving a delivery is a
 > reviewed change rather than an environment variable. This is what the CronJob runs.
-> `make ingest-pip-s3-dry-run` is the same, rolled back.
+> The `-dry-run` targets are the same, rolled back.
 
 Both refuse rather than overwrite. Staging, checking, replacing and storing the style happen in
-one transaction, so a bad extract leaves the previous one being served, untouched.
+one transaction, so a bad delivery leaves the previous one being served, untouched.
 
 ### What the exit code means
 
@@ -148,7 +147,7 @@ Nobody is watching a scheduled run, so the exit code is how it reports.
 | Code | Meaning | What to do |
 |---|---|---|
 | 0 | Loaded, or the delivery was byte-for-byte what is already loaded | nothing |
-| 1 | **Refused**: the delivery is bad (a short or malformed extract, one the selects cannot read, or a `.lyrx` that cannot be translated) and the previous layer is still being served | look at the file, then re-export; if a column was renamed on purpose, update the select instead |
+| 1 | **Refused**: the delivery is bad (a short or malformed extract, one the selects cannot read, or a `.lyrx` that cannot be translated) and the previous one is still being served | look at the file, then re-export; if a column was renamed on purpose, update the select instead |
 | 2 | **Could not run**: the delivery could not be fetched, GDAL could not read it, or the database would not answer | look at us |
 
 Keeping 1 and 2 apart is most of the point: a refusal is the guard working, a failure is the

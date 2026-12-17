@@ -35,19 +35,19 @@ from .live import BCGW_SRID, PipReader
 
 
 class LocalLayer(NamedTuple):
-    """A layer this application hosts, and where its rows live."""
+    """A layer this application serves, and where its rows live."""
 
-    table: str
+    # None for a layer read live from the BCGW.
+    table: Optional[str]
     mvt_layer: str
     # Repeated per feature per tile, so kept to what drawing and identifying
     # need: what the style matches on, and the key to ask for the rest.
     properties: tuple
     # The column a feature is addressed by, for the detail endpoint.
     key: str
-    # The columns read for one feature: what the detail endpoint returns where
-    # it serves this layer, and what the load history diffs either way. Per
-    # layer, not shared: these are interpolated, so they must be ours by
-    # construction rather than merely look safe.
+    # The columns the load history diffs. Per layer, not shared: these are
+    # interpolated, so they must be ours by construction rather than merely
+    # look safe.
     detail_columns: tuple
     # Whether /features/<key> can answer for this layer. False where no
     # response schema describes it yet: LocalLayerFeatureSchema whitelists one
@@ -58,7 +58,7 @@ class LocalLayer(NamedTuple):
     name_column: Optional[str] = None
     # Whether its custodian limits who may see it. Enforced under RESTRICT_LAYER_ACCESS.
     access_controlled: bool = False
-    # Set by layer_for where this environment reads the layer from the BCGW.
+    # Reads the layer from the BCGW, where there is no table here.
     live_reader: Optional[type] = None
 
 
@@ -68,36 +68,18 @@ PIP_OBJECT_NAME = 'WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP'
 # one of ours by construction and not merely one that looks safe.
 LOCAL_LAYERS = {
     PIP_OBJECT_NAME: LocalLayer(
-        table='cache.pip_consultation_areas',
+        table=None,
         mvt_layer='pip_consultation_areas',
         # No organization_type: 21 of 298 areas have contacts of more than
         # one type, so it describes a contact, not the area.
         properties=('cnsltn_area_guid', 'cnsltn_area_name', 'contact_count'),
         key='cnsltn_area_guid',
+        # Named in live.py, which reads them.
+        detail_columns=(),
         serves_feature_detail=True,
         name_column='cnsltn_area_name',
         access_controlled=True,
-        # Everything the ingest carried, which is no longer everything the
-        # extract holds: the contacts blob is cut down to the fields the popup
-        # draws, and LocalContactSchema whitelists them again before the
-        # response goes out.
-        detail_columns=(
-            'cnsltn_area_guid',
-            'cnsltn_area_name',
-            'cnsltn_area_label',
-            'cnsltn_area_mapsource',
-            'cnsltn_area_verified_ind',
-            'cnsltn_area_low_confidence_ind',
-            'cnsltn_area_sensitivity',
-            'cnsltn_area_asserted_agg_ind',
-            'cnsltn_area_update_date',
-            'contact_type',
-            'feature_code',
-            'feature_area_sqm',
-            'feature_length_m',
-            'contact_count',
-            'contacts',
-        ),
+        live_reader=PipReader,
     ),
     'EAO.PROJECT_DATA': LocalLayer(
         table='cache.eao_project_data',
@@ -135,9 +117,6 @@ LOCAL_LAYERS = {
 
 EAO_OBJECT_NAME = 'EAO.PROJECT_DATA'
 
-# Layers that can be read from the BCGW instead of our copy, under LIVE_BCGW_LAYERS.
-LIVE_READERS = {PIP_OBJECT_NAME: PipReader}
-
 # What every hosted table's geometry is stored in.
 HOSTED_SRID = 3857
 
@@ -157,18 +136,6 @@ def is_hidden(object_name: str) -> bool:
     if flag is not None and not current_app.config.get(flag):
         return True
     return is_access_checked(object_name) and not LayerAccessService.may_view(object_name)
-
-
-def is_live(object_name: str) -> bool:
-    """Whether this layer is read from the BCGW in this environment."""
-    return object_name in (current_app.config.get('LIVE_BCGW_LAYERS') or [])
-
-
-def validate_live_layers(config) -> None:
-    """Refuse to start with a live layer that cannot be read."""
-    for object_name in config.get('LIVE_BCGW_LAYERS') or []:
-        if object_name not in LIVE_READERS:
-            raise ValueError(f'LIVE_BCGW_LAYERS names {object_name}, which cannot be read live.')
 
 
 # Integer units per tile side. 4096 is what every renderer assumes.
@@ -204,17 +171,14 @@ def _is_near_bc(z: int, x: int, y: int) -> bool:
 
 
 class LocalLayerService:
-    """Reads vector tiles and styles out of the cache schema."""
+    """Serves hosted layers from the cache schema, and live ones from the BCGW."""
 
     @staticmethod
     def layer_for(object_name: str) -> Optional[LocalLayer]:
         """Return the layer registered under `object_name`, or None if unknown or hidden."""
         if is_hidden(object_name):
             return None
-        layer = LOCAL_LAYERS.get(object_name)
-        if layer and is_live(object_name):
-            return layer._replace(live_reader=LIVE_READERS[object_name])
-        return layer
+        return LOCAL_LAYERS.get(object_name)
 
     @classmethod
     def tile(cls, layer: LocalLayer, z: int, x: int, y: int) -> bytes:
@@ -298,50 +262,15 @@ class LocalLayerService:
         # psycopg2 hands back a memoryview, which Flask will not serialise.
         return bytes(result) if result else b''
 
-    @classmethod
-    def feature(cls, layer: LocalLayer, feature_key: str) -> Optional[dict]:
-        """Return one feature's full record, contacts and all.
+    @staticmethod
+    def feature(layer: LocalLayer, feature_key: str) -> Optional[dict]:
+        """Return one feature's full record, contacts and all, or None.
 
         The tile carries only the style's fields plus this key, so this is how
-        the panel gets from a boundary to the nation's contacts.
+        the panel gets from a boundary to the nation's contacts. Only the shape
+        is sent to Postgres, to be measured.
         """
-        if layer.live_reader:
-            return cls._live_feature(layer, feature_key)
-
-        columns = ', '.join(layer.detail_columns)
-
-        # The extent in degrees, which is what the client points the camera
-        # with. Computed here rather than carried in the tile: a tile clips
-        # geometry at its own edge, so a feature spanning several of them has no
-        # extent the client could work out from what it was drawn.
-        bounds = (
-            'ARRAY['
-            'ST_XMin(envelope), ST_YMin(envelope), '
-            'ST_XMax(envelope), ST_YMax(envelope)'
-            '] AS bounds'
-        )
-
-        # Interpolated from the registry, never the request;
-        # the key itself is bound.
-        statement = text(f"""
-            SELECT {columns}, {bounds}
-            FROM (
-                SELECT *, ST_Envelope(ST_Transform(geom, 4326)) AS envelope
-                FROM {layer.table}
-                WHERE {layer.key} = :feature_key
-            ) AS feature
-        """)
-
-        row = db.session.execute(
-            statement, {'feature_key': feature_key}
-        ).mappings().first()
-
-        return dict(row) if row else None
-
-    @staticmethod
-    def _live_feature(layer: LocalLayer, feature_key: str) -> Optional[dict]:
-        """Return one BCGW record, measured here. Only its shape is sent to Postgres."""
-        record = layer.live_reader.record(feature_key)
+        record = layer.live_reader.record(feature_key) if layer.live_reader else None
         if record is None:
             return None
 
@@ -356,34 +285,12 @@ class LocalLayerService:
         ).mappings().one()
         return {**record, **measured}
 
-    @classmethod
-    def intersecting(cls, layer: 'LocalLayer', selection, limit: int) -> tuple:
-        """Return (features, matched) touching the selected features."""
-        if layer.live_reader:
-            return cls._live_intersecting(layer, selection, limit)
-
-        # Interpolated from the registry; the ids are bound.
-        statement = text(f"""
-            WITH picked AS ({selection.geometries(HOSTED_SRID)})
-            SELECT a.{layer.key} AS id, a.{layer.name_column} AS name,
-                   count(*) OVER () AS matched
-            FROM {layer.table} a
-            WHERE EXISTS (SELECT 1 FROM picked p WHERE ST_Intersects(a.geom, p.geom))
-            ORDER BY a.{layer.name_column}, a.{layer.key}
-            LIMIT :limit
-        """)
-        rows = db.session.execute(
-            statement, {**selection.params, 'limit': limit}
-        ).mappings().all()
-
-        features = [
-            {'id': str(row['id']), 'name': row['name'], 'properties': []}
-            for row in rows
-        ]
-        return features, rows[0]['matched'] if rows else 0
-
     @staticmethod
-    def _live_intersecting(layer: LocalLayer, selection, limit: int) -> tuple:
+    def intersecting(layer: LocalLayer, selection, limit: int) -> tuple:
+        """Return (features, matched) of a live layer touching the selected features."""
+        if not layer.live_reader:
+            return [], 0
+
         # Oracle wants valid, flat, counterclockwise shapes.
         outline = db.session.execute(
             text(f"""
@@ -417,8 +324,9 @@ class LocalLayerService:
     @staticmethod
     def last_updated(object_name: str):
         """Return the served delivery's own date, or None."""
-        if is_live(object_name):
-            return LIVE_READERS[object_name].last_updated()
+        layer = LOCAL_LAYERS.get(object_name)
+        if layer and layer.live_reader:
+            return layer.live_reader.last_updated()
 
         # Same digest, same date, so a later skip can date an older load.
         return db.session.execute(
@@ -463,7 +371,8 @@ class LocalLayerService:
         style, manifest = row
         style = style or {}
         min_zoom = (style.get('source') or {}).get('minZoom')
-        if is_live(object_name):
+        layer = LOCAL_LAYERS.get(object_name)
+        if layer and layer.live_reader:
             min_zoom = max(min_zoom or 0, GENERALIZED_BELOW_ZOOM)
         # Snake case: the schema renames the keys for the wire, and camelCase
         # here would have marshmallow drop the fields.

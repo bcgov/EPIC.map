@@ -30,6 +30,7 @@ import re
 import sqlite3
 import sys
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -89,6 +90,11 @@ def columns_read(spec) -> dict:
         columns[source.name] = [one for one in names if one.upper() != 'NULL']
     return columns
 
+
+# A select reading names longer than a shapefile keeps, as PIP's did before it
+# was read live: the case the readability check was written for.
+LONG_SELECT = 'SELECT Shape, CNSLTN_AREA_GUID, CNSLTN_AREA_NAME FROM FirstNationsOutlines'
+LONG_COLUMNS = ['Shape', 'CNSLTN_AREA_GUID', 'CNSLTN_AREA_NAME']
 
 # PIP's columns in the 09/11/2026 TSAT export, cut by its shapefile route.
 TSAT_COLUMNS = [
@@ -317,13 +323,15 @@ class FakeConnection:
     Without it the cleanup path reads as working when it does not.
 
     `stored` is how many rows the layer is serving, which an unchanged delivery
-    is skipped on as well as on the digest.
+    is skipped on as well as on the digest. `style_stored` is the same for a
+    live layer, whose only stored thing is its style.
     """
 
     def __init__(self, previous=None, fail_on=None, error=None,
-                 existing=(0, 0), dies=False, stored=298):
+                 existing=(0, 0), dies=False, stored=298, style_stored=True):
         """Script the answers, and start with an empty history."""
         self.stored = stored
+        self.style_stored = style_stored
         self.previous = previous
         self.fail_on = fail_on
         self.error = error
@@ -368,13 +376,13 @@ class FakeConnection:
             self.row = (1, 100)
         elif 'count(*), coalesce' in flat:
             self.row = self.existing
-        elif 'SELECT count(*) FROM cache.pip_consultation_areas_src' in flat:
+        elif flat.startswith('SELECT count(*) FROM cache.') and flat.endswith('_src'):
             self.row = (1,)
         elif flat.startswith('SELECT count(*) FROM cache.'):
             # The served table, which the skip check reads.
             self.row = (self.stored,)
-        elif 'SELECT DISTINCT cnsltn_area_name' in flat:
-            self.rows = [('Tsleil-Waututh Nation',)]
+        elif 'FROM cache.local_layer_styles' in flat:
+            self.row = (1,) if self.style_stored else None
 
     def rollback(self):
         """Record the rollback, which record() depends on being able to do."""
@@ -416,12 +424,14 @@ def make_args(**overrides):
     return argparse.Namespace(**args)
 
 
-def delivery_files(directory, lyrx_document_=None):
-    """Write a delivery - an extract and the .lyrx beside it - and return both."""
-    extract = write(directory, 'PIP.gpkg', 'boundaries')
-    document = lyrx_document() if lyrx_document_ is None else lyrx_document_
-    lyrx = write(directory, 'PIP.lyrx', json.dumps(document))
-    return extract, lyrx
+def lyrx_file(directory, document=None):
+    """Write PIP's delivery, which is its .lyrx alone, and return it."""
+    return write(directory, 'PIP.lyrx', json.dumps(lyrx_document() if document is None else document))
+
+
+def eao_extract(directory, name='EAOProjectData.gpkg'):
+    """Write a stand-in for the EAO GeoPackage, read only by hashing."""
+    return write(directory, name, 'footprints')
 
 
 def no_staging(monkeypatch):
@@ -438,18 +448,66 @@ class TestLoadSkipsAnUnchangedDelivery:
     test hashing its own list cannot see.
     """
 
-    def test_an_unchanged_delivery_is_skipped(self, tmp_path, monkeypatch):
-        """Nothing is staged, and the run says so in the history."""
-        extract, lyrx = delivery_files(tmp_path)
-        stored = ingest.digest([extract, lyrx])
-        connection = FakeConnection(previous=('loaded', stored, None, 1))
-        no_staging(monkeypatch)
+    def test_an_unchanged_lyrx_is_skipped(self, tmp_path):
+        """The same bytes of PIP's only delivery, its colours, are nothing to do."""
+        lyrx = lyrx_file(tmp_path)
+        connection = FakeConnection(previous=('loaded', ingest.digest([lyrx]), None, 1))
 
-        code = ingest.load(make_args(), PIP_CONSULTATION_AREAS,
-                           [extract], lyrx, connection, TARGET)
+        code = ingest.load(make_args(), PIP_CONSULTATION_AREAS, [], lyrx, connection, TARGET)
 
         assert code == ingest.EXIT_OK
         assert connection.statuses == ['skipped']
+        assert not [one for one in connection.statements if 'INSERT INTO cache.local_layer_styles' in one]
+
+    def test_an_unchanged_lyrx_is_loaded_when_its_style_is_gone(self, tmp_path):
+        """The digest lives apart from the style row, so it can outlive it."""
+        lyrx = lyrx_file(tmp_path)
+        connection = FakeConnection(previous=('loaded', ingest.digest([lyrx]), None, 1),
+                                    style_stored=False)
+
+        code = ingest.load(make_args(), PIP_CONSULTATION_AREAS, [], lyrx, connection, TARGET)
+
+        assert code == ingest.EXIT_OK
+        assert connection.statuses == ['loaded']
+
+    def test_a_changed_lyrx_is_stored(self, tmp_path):
+        """Translated, written and committed, with how many classes it held."""
+        lyrx = lyrx_file(tmp_path)
+        connection = FakeConnection(previous=('loaded', 'an older digest', None, 1))
+
+        code = ingest.load(make_args(), PIP_CONSULTATION_AREAS, [], lyrx, connection, TARGET)
+
+        assert code == ingest.EXIT_OK
+        assert connection.statuses == ['loaded']
+        assert connection.notes() == {'classes': 1}
+        written = [one for one in connection.statements if 'INSERT INTO cache.local_layer_styles' in one]
+        assert len(written) == 1
+        assert connection.statements.index(written[0]) < connection.statements.index('COMMIT')
+
+    def test_force_reloads_an_unchanged_lyrx(self, tmp_path):
+        """--force is what gets past the skip when somebody needs it to."""
+        lyrx = lyrx_file(tmp_path)
+        connection = FakeConnection(previous=('loaded', ingest.digest([lyrx]), None, 1))
+
+        ingest.load(make_args(force=True), PIP_CONSULTATION_AREAS, [], lyrx, connection, TARGET)
+
+        assert connection.statuses == ['loaded']
+
+    def test_a_dry_run_stores_nothing(self, tmp_path):
+        """It translates, to say whether it would, and writes nothing at all."""
+        lyrx = lyrx_file(tmp_path)
+        connection = FakeConnection(previous=None)
+
+        code = ingest.load(make_args(dry_run=True), PIP_CONSULTATION_AREAS, [], lyrx, connection, TARGET)
+
+        assert code == ingest.EXIT_OK
+        assert connection.statuses == []
+        assert 'COMMIT' not in connection.statements
+
+    def test_a_live_layer_without_its_lyrx_cannot_run(self, tmp_path):
+        """No file is a usage error, not a refusal."""
+        with pytest.raises(ingest.CannotRunError, match='--lyrx'):
+            ingest.load(make_args(), PIP_CONSULTATION_AREAS, [], None, FakeConnection(), TARGET)
 
     def test_an_unchanged_delivery_is_loaded_when_the_table_is_empty(
             self, tmp_path, monkeypatch):
@@ -460,49 +518,31 @@ class TestLoadSkipsAnUnchangedDelivery:
         left the table empty for as long as the delivery stayed the same.
         Reaching ogr2ogr is the assertion.
         """
-        extract, lyrx = delivery_files(tmp_path)
-        stored = ingest.digest([extract, lyrx])
-        connection = FakeConnection(previous=('loaded', stored, None, 1),
-                                    stored=0)
+        extract = eao_extract(tmp_path)
+        stored = ingest.digest([extract], ingest.owned_style_digest(EAO_PROJECT_DATA))
+        connection = FakeConnection(previous=('loaded', stored, None, 1), stored=0)
         no_staging(monkeypatch)
 
         with pytest.raises(StageCalledError):
-            ingest.load(make_args(), PIP_CONSULTATION_AREAS,
-                        [extract], lyrx, connection, TARGET)
-
-        assert connection.statuses == []
-
-    def test_a_symbology_only_re_export_is_loaded(self, tmp_path, monkeypatch):
-        """The bug itself, at the call site.
-
-        The stored digest is what hashing the extract alone gives. Reaching
-        ogr2ogr is the assertion: this has to be loaded, not skipped.
-        """
-        extract, lyrx = delivery_files(tmp_path)
-        extract_only = ingest.digest([extract])
-        connection = FakeConnection(previous=('loaded', extract_only, None, 1))
-        no_staging(monkeypatch)
-
-        with pytest.raises(StageCalledError):
-            ingest.load(make_args(), PIP_CONSULTATION_AREAS,
-                        [extract], lyrx, connection, TARGET)
+            ingest.load(make_args(layer='eao'), EAO_PROJECT_DATA,
+                        [extract], None, connection, TARGET)
 
         assert connection.statuses == []
 
     def test_force_loads_a_delivery_that_has_not_changed(self, tmp_path, monkeypatch):
         """--force is what gets past the skip when somebody needs it to."""
-        extract, lyrx = delivery_files(tmp_path)
-        stored = ingest.digest([extract, lyrx])
+        extract = eao_extract(tmp_path)
+        stored = ingest.digest([extract], ingest.owned_style_digest(EAO_PROJECT_DATA))
         connection = FakeConnection(previous=('loaded', stored, None, 1))
         no_staging(monkeypatch)
 
         with pytest.raises(StageCalledError):
-            ingest.load(make_args(force=True), PIP_CONSULTATION_AREAS,
-                        [extract], lyrx, connection, TARGET)
+            ingest.load(make_args(layer='eao', force=True), EAO_PROJECT_DATA,
+                        [extract], None, connection, TARGET)
 
     def test_an_unchanged_eao_delivery_is_still_skipped(self, tmp_path, monkeypatch):
         """The style hashing in must not make every morning a reload."""
-        extract = write(tmp_path, 'EAOProjectData.gpkg', 'footprints')
+        extract = eao_extract(tmp_path)
         stored = ingest.digest([extract],
                                ingest.owned_style_digest(EAO_PROJECT_DATA))
         connection = FakeConnection(previous=('loaded', stored, None, 1))
@@ -520,7 +560,7 @@ class TestLoadSkipsAnUnchangedDelivery:
         Skipping here leaves the style in cache.local_layer_styles stale until
         EAO sends a new file. Reaching ogr2ogr is the assertion.
         """
-        extract = write(tmp_path, 'EAOProjectData.gpkg', 'footprints')
+        extract = eao_extract(tmp_path)
         stored = ingest.digest([extract],
                                ingest.owned_style_digest(EAO_PROJECT_DATA))
         connection = FakeConnection(previous=('loaded', stored, None, 1))
@@ -543,30 +583,28 @@ class TestSourceUpdated:
 
     def test_the_layer_s_last_change_is_read_as_utc(self, tmp_path):
         """A GeoPackage dates each layer in UTC."""
-        extract = geopackage(tmp_path, 'PIP.gpkg',
-                             {'FirstNationsOutlines': '2026-09-29T15:37:46.353Z'})
+        extract = geopackage(tmp_path, 'EAO.gpkg', {'EAOPoly': '2026-09-29T15:37:46.353Z'})
 
-        updated = ingest.source_updated(PIP_CONSULTATION_AREAS, [extract])
+        updated = ingest.source_updated(EAO_PROJECT_DATA, [extract])
 
         assert updated == datetime(2026, 9, 29, 15, 37, 46, 353000)
 
     def test_an_offset_is_converted_to_utc(self, tmp_path):
         """The spec says UTC, but an exporter may write an offset."""
-        extract = geopackage(tmp_path, 'PIP.gpkg',
-                             {'FirstNationsOutlines': '2026-09-29T08:37:46-07:00'})
+        extract = geopackage(tmp_path, 'EAO.gpkg', {'EAOPoly': '2026-09-29T08:37:46-07:00'})
 
-        updated = ingest.source_updated(PIP_CONSULTATION_AREAS, [extract])
+        updated = ingest.source_updated(EAO_PROJECT_DATA, [extract])
 
         assert updated == datetime(2026, 9, 29, 15, 37, 46)
 
-    def test_only_the_layer_the_spec_reads_counts(self, tmp_path):
-        """The labels layer is in the file but not loaded."""
-        extract = geopackage(tmp_path, 'PIP.gpkg', {
-            'FirstNationsOutlines': '2026-09-23T20:29:11.796Z',
-            'FirstNationsLabels': '2026-09-23T20:30:02.511Z',
+    def test_only_the_layers_the_spec_reads_count(self, tmp_path):
+        """Another layer in the file is not loaded, so it does not date the delivery."""
+        extract = geopackage(tmp_path, 'EAO.gpkg', {
+            'EAOPoly': '2026-09-23T20:29:11.796Z',
+            'EAOLabels': '2026-09-23T20:30:02.511Z',
         })
 
-        updated = ingest.source_updated(PIP_CONSULTATION_AREAS, [extract])
+        updated = ingest.source_updated(EAO_PROJECT_DATA, [extract])
 
         assert updated == datetime(2026, 9, 23, 20, 29, 11, 796000)
 
@@ -582,57 +620,60 @@ class TestSourceUpdated:
 
         assert updated == datetime(2026, 10, 16, 18, 5)
 
-    @pytest.mark.parametrize('last_changes', [{}, {'FirstNationsOutlines': None},
-                                              {'FirstNationsOutlines': 'yesterday'}])
+    @pytest.mark.parametrize('last_changes', [{}, {'EAOPoly': None}, {'EAOPoly': 'yesterday'}])
     def test_a_missing_date_is_none(self, tmp_path, last_changes):
         """No row, no value or one that will not parse."""
-        extract = geopackage(tmp_path, 'PIP.gpkg', last_changes)
+        extract = geopackage(tmp_path, 'EAO.gpkg', last_changes)
 
-        assert ingest.source_updated(PIP_CONSULTATION_AREAS, [extract]) is None
+        assert ingest.source_updated(EAO_PROJECT_DATA, [extract]) is None
 
     def test_a_file_that_is_not_a_geopackage_is_none(self, tmp_path):
         """Never a reason to stop a load."""
-        extract = write(tmp_path, 'PIP.gpkg', 'boundaries')
+        extract = eao_extract(tmp_path, 'EAO.gpkg')
 
-        assert ingest.source_updated(PIP_CONSULTATION_AREAS, [extract]) is None
+        assert ingest.source_updated(EAO_PROJECT_DATA, [extract]) is None
 
     def test_a_skipped_run_records_the_date(self, tmp_path, monkeypatch):
         """So older loads get a date."""
-        extract = geopackage(tmp_path, 'PIP.gpkg',
-                             {'FirstNationsOutlines': '2026-09-29T15:37:46Z'})
-        lyrx = write(tmp_path, 'PIP.lyrx', json.dumps(lyrx_document()))
-        connection = FakeConnection(
-            previous=('loaded', ingest.digest([extract, lyrx]), None, 1))
+        extract = geopackage(tmp_path, 'EAO.gpkg', {'EAOPoly': '2026-09-29T15:37:46Z'})
+        stored = ingest.digest([extract], ingest.owned_style_digest(EAO_PROJECT_DATA))
+        connection = FakeConnection(previous=('loaded', stored, None, 1))
         no_staging(monkeypatch)
 
-        ingest.load(make_args(), PIP_CONSULTATION_AREAS,
-                    [extract], lyrx, connection, TARGET)
+        ingest.load(make_args(layer='eao'), EAO_PROJECT_DATA,
+                    [extract], None, connection, TARGET)
 
         assert connection.statuses == ['skipped']
         assert connection.history[0][11] == datetime(2026, 9, 29, 15, 37, 46)
 
     def test_a_loaded_run_records_the_date(self, tmp_path, monkeypatch):
         """How a new delivery gets its date."""
-        extract = geopackage(tmp_path, 'PIP.gpkg',
-                             {'FirstNationsOutlines': '2026-09-29T15:37:46Z'},
-                             columns_read(PIP_CONSULTATION_AREAS))
-        lyrx = write(tmp_path, 'PIP.lyrx', json.dumps(lyrx_document()))
+        extract = geopackage(tmp_path, 'EAO.gpkg', {'EAOPoly': '2026-09-29T15:37:46Z'},
+                             columns_read(EAO_PROJECT_DATA))
         connection = FakeConnection(previous=None)
         monkeypatch.setattr(ingest, 'stage', lambda *a, **k: 0.0)
+        # Tested in test_ingest_history_sql.py, against a real database.
+        monkeypatch.setattr(ingest, 'write_feature_history',
+                            lambda *a, **k: {'added': 0, 'removed': 0, 'changed': 0})
 
-        code = ingest.load(make_args(), PIP_CONSULTATION_AREAS,
-                           [extract], lyrx, connection, TARGET)
+        code = ingest.load(make_args(layer='eao'), EAO_PROJECT_DATA,
+                           [extract], None, connection, TARGET)
 
         assert code == ingest.EXIT_OK
         assert connection.statuses == ['loaded']
         assert connection.history[0][11] == datetime(2026, 9, 29, 15, 37, 46)
 
 
+def unreadable(path: Path, layer: str, select: str = LONG_SELECT):
+    """Ask why `select` cannot read `layer` in this file, as check_readable does."""
+    with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as gpkg:
+        return ingest._unreadable(gpkg, path.name, layer, select)  # pylint: disable=protected-access
+
+
 class TestCheckReadable:
     """A wrongly exported GeoPackage is the export's fault, not ours."""
 
-    @pytest.mark.parametrize('spec', [PIP_CONSULTATION_AREAS, EAO_PROJECT_DATA],
-                             ids=lambda s: s.sql_dir)
+    @pytest.mark.parametrize('spec', [EAO_PROJECT_DATA], ids=lambda s: s.sql_dir)
     def test_a_readable_delivery_passes(self, tmp_path, spec):
         """Every select compiles against the layers it names."""
         extract = geopackage(tmp_path, 'x.gpkg', {}, columns_read(spec))
@@ -644,10 +685,8 @@ class TestCheckReadable:
         extract = geopackage(tmp_path, 'CAD09112026.gpkg', {},
                              {'WHSE_ADMIN_BOUNDARIES': TSAT_COLUMNS})
 
-        with pytest.raises(ingest.RefusedError) as refused:
-            ingest.check_readable(PIP_CONSULTATION_AREAS, [extract])
+        reason = unreadable(extract, 'FirstNationsOutlines')
 
-        reason, = refused.value.reasons
         assert 'has no layer FirstNationsOutlines, only WHSE_ADMIN_BOUNDARIES.' in reason
         assert 'cut to 10 characters (CNSLTN_ARE for CNSLTN_AREA_GUID)' in reason
         assert reason.endswith('straight to a GeoPackage, with the layer named FirstNationsOutlines.')
@@ -656,22 +695,17 @@ class TestCheckReadable:
         """Renaming the layer alone is not enough."""
         extract = geopackage(tmp_path, 'PIP.gpkg', {}, {'FirstNationsOutlines': TSAT_COLUMNS})
 
-        with pytest.raises(ingest.RefusedError) as refused:
-            ingest.check_readable(PIP_CONSULTATION_AREAS, [extract])
+        reason = unreadable(extract, 'FirstNationsOutlines')
 
-        reason, = refused.value.reasons
         assert 'FirstNationsOutlines has its column names cut to 10 characters' in reason
         assert reason.endswith('Re-export it straight to a GeoPackage.')
 
     def test_a_layer_under_another_name_only_needs_renaming(self, tmp_path):
         """Its columns would do, so the shapefile is not blamed."""
-        layers = {'WHSE_ADMIN_BOUNDARIES': columns_read(PIP_CONSULTATION_AREAS)['FirstNationsOutlines']}
-        extract = geopackage(tmp_path, 'PIP.gpkg', {}, layers)
+        extract = geopackage(tmp_path, 'PIP.gpkg', {}, {'WHSE_ADMIN_BOUNDARIES': LONG_COLUMNS})
 
-        with pytest.raises(ingest.RefusedError) as refused:
-            ingest.check_readable(PIP_CONSULTATION_AREAS, [extract])
+        reason = unreadable(extract, 'FirstNationsOutlines')
 
-        reason, = refused.value.reasons
         assert reason.endswith('Re-export it with the layer named FirstNationsOutlines.')
         assert 'shapefile' not in reason
 
@@ -690,119 +724,152 @@ class TestCheckReadable:
 
     def test_a_long_column_renamed_outright_is_not_blamed_on_a_shapefile(self, tmp_path):
         """No cut name stands in for it."""
-        layers = columns_read(PIP_CONSULTATION_AREAS)
-        layers['FirstNationsOutlines'] = ['AREA_NAME' if one == 'CNSLTN_AREA_NAME' else one
-                                          for one in layers['FirstNationsOutlines']]
-        extract = geopackage(tmp_path, 'PIP.gpkg', {}, layers)
+        columns = ['AREA_NAME' if one == 'CNSLTN_AREA_NAME' else one for one in LONG_COLUMNS]
+        extract = geopackage(tmp_path, 'PIP.gpkg', {}, {'FirstNationsOutlines': columns})
 
-        with pytest.raises(ingest.RefusedError) as refused:
-            ingest.check_readable(PIP_CONSULTATION_AREAS, [extract])
+        reason = unreadable(extract, 'FirstNationsOutlines')
 
-        reason, = refused.value.reasons
         assert 'FirstNationsOutlines has no column CNSLTN_AREA_NAME; its columns are' in reason
         assert 'shapefile' not in reason
 
     def test_every_layer_the_file_holds_is_named(self, tmp_path):
         """The wrong delivery altogether."""
-        extract = geopackage(tmp_path, 'EAO.gpkg', {}, columns_read(EAO_PROJECT_DATA))
+        extract = geopackage(tmp_path, 'PIP.gpkg', {},
+                             {'FirstNationsOutlines': LONG_COLUMNS, 'FirstNationsLabels': LONG_COLUMNS})
 
         with pytest.raises(ingest.RefusedError) as refused:
-            ingest.check_readable(PIP_CONSULTATION_AREAS, [extract])
+            ingest.check_readable(EAO_PROJECT_DATA, [extract])
 
-        assert 'only EAOLine, EAOPoint, EAOPoly.' in refused.value.reasons[0]
+        assert 'has no layer EAOPoly, only FirstNationsLabels, FirstNationsOutlines.' in refused.value.reasons[0]
 
     def test_a_file_with_no_feature_layers_says_so(self, tmp_path):
         """An empty GeoPackage, not one under the wrong name."""
-        extract = geopackage(tmp_path, 'PIP.gpkg', {})
+        extract = geopackage(tmp_path, 'EAO.gpkg', {})
 
         with pytest.raises(ingest.RefusedError) as refused:
-            ingest.check_readable(PIP_CONSULTATION_AREAS, [extract])
+            ingest.check_readable(EAO_PROJECT_DATA, [extract])
 
-        reason, = refused.value.reasons
-        assert reason == 'PIP.gpkg has no feature layers; it should hold FirstNationsOutlines.'
+        assert refused.value.reasons[0] == 'EAO.gpkg has no feature layers; it should hold EAOPoly.'
 
     def test_a_file_that_is_not_a_geopackage_is_left_to_ogr2ogr(self, tmp_path):
         """Only the two errors an export causes are judged here."""
-        extract = write(tmp_path, 'PIP.gpkg', 'boundaries')
+        extract = eao_extract(tmp_path, 'EAO.gpkg')
 
-        ingest.check_readable(PIP_CONSULTATION_AREAS, [extract])
+        ingest.check_readable(EAO_PROJECT_DATA, [extract])
 
     def test_another_sqlite_error_is_left_to_ogr2ogr(self, tmp_path, monkeypatch):
         """A function only GDAL's SQLite has is not the export's fault."""
-        extract = geopackage(tmp_path, 'PIP.gpkg', {}, columns_read(PIP_CONSULTATION_AREAS))
-        sql_dir = tmp_path / PIP_CONSULTATION_AREAS.sql_dir
+        extract = geopackage(tmp_path, 'EAO.gpkg', {}, columns_read(EAO_PROJECT_DATA))
+        sql_dir = tmp_path / EAO_PROJECT_DATA.sql_dir
         sql_dir.mkdir()
-        write(sql_dir, PIP_CONSULTATION_AREAS.sources[0].select,
-              'SELECT ST_Multi(Shape) AS Shape FROM FirstNationsOutlines')
+        for source in EAO_PROJECT_DATA.sources:
+            write(sql_dir, source.select, f'SELECT ST_Multi(Shape) AS Shape FROM {source.name}')
         monkeypatch.setattr(ingest, 'SQL_ROOT', tmp_path)
 
-        ingest.check_readable(PIP_CONSULTATION_AREAS, [extract])
+        ingest.check_readable(EAO_PROJECT_DATA, [extract])
 
     def test_the_refusal_is_recorded_before_staging(self, tmp_path, monkeypatch):
         """Exit 1 and a 'refused' row, where ogr2ogr would have exited 2."""
-        extract = geopackage(tmp_path, 'CAD09112026.gpkg', {},
-                             {'WHSE_ADMIN_BOUNDARIES': TSAT_COLUMNS})
-        lyrx = write(tmp_path, 'PIP.lyrx', json.dumps(lyrx_document()))
+        extract = geopackage(tmp_path, 'EAO.gpkg', {}, {'WHSE_EAO': columns_read(EAO_PROJECT_DATA)['EAOPoly']})
         connection = FakeConnection(previous=None)
         no_staging(monkeypatch)
 
-        code = ingest.load(make_args(), PIP_CONSULTATION_AREAS,
-                           [extract], lyrx, connection, TARGET)
+        code = ingest.load(make_args(layer='eao'), EAO_PROJECT_DATA,
+                           [extract], None, connection, TARGET)
 
         assert code == ingest.EXIT_REFUSED
         assert connection.statuses == ['refused']
-        assert 'WHSE_ADMIN_BOUNDARIES' in connection.notes()['refusals'][0]
-
-    def test_a_bad_lyrx_does_not_hide_a_bad_extract(self, tmp_path, monkeypatch, capsys):
-        """Both are refused in one run, after the extract's own heading."""
-        extract = geopackage(tmp_path, 'CAD09112026.gpkg', {},
-                             {'WHSE_ADMIN_BOUNDARIES': TSAT_COLUMNS})
-        lyrx = write(tmp_path, 'PIP.lyrx', json.dumps({'layerDefinitions': []}))
-        connection = FakeConnection(previous=None)
-        no_staging(monkeypatch)
-
-        code = ingest.load(make_args(), PIP_CONSULTATION_AREAS,
-                           [extract], lyrx, connection, TARGET)
-
-        assert code == ingest.EXIT_REFUSED
-        lyrx_reason, extract_reason = connection.notes()['refusals']
-        assert lyrx_reason == 'PIP.lyrx carries no layer definitions'
-        assert extract_reason.startswith('CAD09112026.gpkg has no layer FirstNationsOutlines')
-        out = capsys.readouterr().out
-        assert out.index('Checking CAD09112026.gpkg against the selects') < out.index('REFUSED')
+        assert 'WHSE_EAO' in connection.notes()['refusals'][0]
 
 
 class TestLoadRefusesABadStyle:
     """An untranslatable .lyrx has to leave the trace every refusal leaves."""
 
-    def test_an_untranslatable_lyrx_is_recorded_as_a_refusal(self, tmp_path, monkeypatch):
+    def test_an_untranslatable_lyrx_is_recorded_as_a_refusal(self, tmp_path):
         """Exit 1, a 'refused' row, and the reason in it - not a traceback.
 
         The wiring from load() through refuse(), which was the untested half.
         """
         document = lyrx_document()
         document['layerDefinitions'][0]['renderer']['type'] = 'CIMSimpleRenderer'
-        extract, lyrx = delivery_files(tmp_path, document)
         connection = FakeConnection(previous=None)
-        no_staging(monkeypatch)
 
         code = ingest.load(make_args(), PIP_CONSULTATION_AREAS,
-                           [extract], lyrx, connection, TARGET)
+                           [], lyrx_file(tmp_path, document), connection, TARGET)
 
         assert code == ingest.EXIT_REFUSED
         assert connection.statuses == ['refused']
         assert 'cannot be translated' in connection.notes()['refusals'][0]
 
-    def test_nothing_is_staged_for_a_style_that_will_not_translate(self, tmp_path, monkeypatch):
-        """The refusal comes before the 74MB, not after it."""
-        document = lyrx_document()
-        document['layerDefinitions'][0]['renderer']['fields'] = ['A', 'B']
-        extract, lyrx = delivery_files(tmp_path, document)
+    def test_the_stored_style_stands_after_a_refusal(self, tmp_path):
+        """Nothing is written over it."""
         connection = FakeConnection(previous=None)
-        no_staging(monkeypatch)
 
-        assert ingest.load(make_args(), PIP_CONSULTATION_AREAS, [extract],
-                           lyrx, connection, TARGET) == ingest.EXIT_REFUSED
+        ingest.load(make_args(), PIP_CONSULTATION_AREAS,
+                    [], lyrx_file(tmp_path, {'layerDefinitions': []}), connection, TARGET)
+
+        assert not [one for one in connection.statements if 'INSERT INTO cache.local_layer_styles' in one]
+        assert connection.notes()['refusals'] == ['PIP.lyrx carries no layer definitions']
+
+    @pytest.mark.parametrize('field', ['CNSLTN_AREA_LABEL', 'CNSLTN_A_1'])
+    def test_a_lyrx_keyed_on_a_field_the_tiles_lack_is_refused(self, tmp_path, field):
+        """A renamed or shapefile-cut field would draw every area in the default colour."""
+        connection = FakeConnection(previous=None)
+
+        code = ingest.load(make_args(), PIP_CONSULTATION_AREAS,
+                           [], lyrx_file(tmp_path, lyrx_document(field=field)), connection, TARGET)
+
+        assert code == ingest.EXIT_REFUSED
+        assert connection.statuses == ['refused']
+        assert f'colours by {field.lower()}, which the tiles do not carry' in connection.notes()['refusals'][0]
+        assert not [one for one in connection.statements if 'INSERT INTO cache.local_layer_styles' in one]
+
+
+class TestMainForALiveLayer:
+    """PIP's job loads its .lyrx alone: no extract, no staging table."""
+
+    def run_main(self, monkeypatch, connection, *argv):
+        """Drive main() against a scripted database."""
+        monkeypatch.setattr(sys, 'argv', [
+            'ingest_local_layer.py', '--layer', 'pip', *argv,
+            '--database-url', 'postgresql://map:map@localhost:5432/map-db',
+        ])
+        monkeypatch.setattr(ingest, 'connect', lambda target: connection)
+        return ingest.main()
+
+    def test_a_lyrx_alone_is_loaded(self, monkeypatch, tmp_path):
+        """And no staging table is dropped, there being none."""
+        connection = FakeConnection(previous=None)
+
+        code = self.run_main(monkeypatch, connection, '--lyrx', str(lyrx_file(tmp_path)))
+
+        assert code == ingest.EXIT_OK
+        assert connection.statuses == ['loaded']
+        assert not [one for one in connection.statements if 'DROP TABLE' in one]
+        assert connection.closed
+
+    def test_a_source_is_refused(self, monkeypatch, tmp_path, capsys):
+        """A GeoPackage for a live layer would be loaded into nothing."""
+        connection = FakeConnection(previous=None)
+
+        code = self.run_main(monkeypatch, connection, '--source', str(eao_extract(tmp_path)),
+                             '--lyrx', str(lyrx_file(tmp_path)))
+
+        assert code == ingest.EXIT_FAILED
+        assert 'takes no --source' in capsys.readouterr().err
+        assert connection.statements == []
+
+    def test_a_failure_is_recorded_under_the_lyrx_s_name(self, monkeypatch, tmp_path):
+        """source_name is NOT NULL, and the file is what was asked for."""
+        connection = FakeConnection(
+            previous=None, fail_on='INSERT INTO cache.local_layer_styles',
+            error=psycopg2.OperationalError('server closed the connection'))
+
+        code = self.run_main(monkeypatch, connection, '--lyrx', str(lyrx_file(tmp_path)))
+
+        assert code == ingest.EXIT_FAILED
+        assert connection.statuses == ['failed']
+        assert connection.history[0][2] == 'PIP.lyrx'
 
 
 class TestMainOnADatabaseError:
@@ -815,10 +882,9 @@ class TestMainOnADatabaseError:
 
     def run_main(self, monkeypatch, tmp_path, connection):
         """Drive main() against a scripted database, without touching one."""
-        extract, lyrx = delivery_files(tmp_path)
         monkeypatch.setattr(sys, 'argv', [
-            'ingest_local_layer.py', '--layer', 'pip',
-            '--source', str(extract), '--lyrx', str(lyrx),
+            'ingest_local_layer.py', '--layer', 'eao',
+            '--source', str(eao_extract(tmp_path)),
             '--database-url', 'postgresql://map:map@localhost:5432/map-db',
         ])
         monkeypatch.setattr(ingest, 'connect', lambda target: connection)
@@ -833,7 +899,7 @@ class TestMainOnADatabaseError:
         """
         connection = FakeConnection(
             previous=None,
-            fail_on='DELETE FROM cache.pip_consultation_areas',
+            fail_on='DELETE FROM cache.eao_project_data',
             error=psycopg2.errors.StringDataRightTruncation(  # pylint: disable=no-member
                 'value too long for type character varying(100)'),
         )
@@ -854,7 +920,7 @@ class TestMainOnADatabaseError:
             previous=None,
             fail_on='the extract staged no rows at all',
             error=psycopg2.errors.UndefinedTable(  # pylint: disable=no-member
-                'relation "cache.pip_consultation_areas_src" does not exist'),
+                'relation "cache.eao_project_data_src" does not exist'),
         )
 
         code = self.run_main(monkeypatch, tmp_path, connection)
@@ -871,7 +937,7 @@ class TestMainOnADatabaseError:
         """
         connection = FakeConnection(
             previous=None,
-            fail_on='DELETE FROM cache.pip_consultation_areas',
+            fail_on='DELETE FROM cache.eao_project_data',
             error=psycopg2.OperationalError(
                 'server closed the connection unexpectedly'),
             dies=True,
@@ -890,7 +956,7 @@ class TestMainOnADatabaseError:
         """Swallowed so it cannot replace the exit code, but not in silence."""
         connection = FakeConnection(
             previous=None,
-            fail_on='DELETE FROM cache.pip_consultation_areas',
+            fail_on='DELETE FROM cache.eao_project_data',
             error=psycopg2.OperationalError('server closed the connection'),
             dies=True,
         )
@@ -906,7 +972,7 @@ class TestMainOnADatabaseError:
         """Whatever happened, the load does not leave a connection behind."""
         connection = FakeConnection(
             previous=None,
-            fail_on='DELETE FROM cache.pip_consultation_areas',
+            fail_on='DELETE FROM cache.eao_project_data',
             error=psycopg2.errors.StringDataRightTruncation('too long'),  # pylint: disable=no-member
         )
 
@@ -1030,13 +1096,14 @@ def test_a_count_that_is_neither_cannot_run():
 
 
 def test_a_single_source_layer_still_pairs():
-    """The PIP delivery, where one file holds the one layer."""
-    one = Path('/tmp/PIP.gpkg')
-    assert ingest.source_paths(PIP_CONSULTATION_AREAS, [one]) == [one]
+    """A delivery where one file holds the one layer."""
+    one = Path('/tmp/EAOPoly.gpkg')
+    spec = replace(EAO_PROJECT_DATA, sources=EAO_PROJECT_DATA.sources[:1])
+    assert ingest.source_paths(spec, [one]) == [one]
 
 
 # Where a layer's style comes from. PIP translates the .lyrx it is delivered
-# with; EAO is delivered as geometry and the style is ours.
+# as; EAO is delivered as geometry and the style is ours.
 
 def test_a_spec_that_owns_its_style_needs_no_lyrx():
     """build_style must not reach for a file that is never delivered."""
@@ -1053,7 +1120,7 @@ def test_an_owned_style_names_the_mvt_layer():
 
 
 def test_a_translated_style_still_requires_its_lyrx():
-    """The PIP path is unchanged: no file is a usage error, not a refusal."""
+    """No file for PIP's colours is a usage error, not a refusal."""
     with pytest.raises(ingest.CannotRunError, match='--lyrx'):
         ingest.build_style(PIP_CONSULTATION_AREAS, None)
 

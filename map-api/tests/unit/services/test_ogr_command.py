@@ -27,9 +27,9 @@ from map_api.services.local_layer_service import ogr
 from map_api.services.local_layer_service.ingest_spec import INGEST_SPECS
 
 
-SPEC = INGEST_SPECS['pip']
-SOURCE = Path('/home/someone/deliveries/PIP_CONSULTATION_AREAS.gpkg')
-SQL_DIR = Path('/opt/app-root/scripts/sql/pip_consultation_areas')
+SPEC = INGEST_SPECS['eao']
+SOURCE = Path('/home/someone/deliveries/EAO_PROJECT_DATA.gpkg')
+SQL_DIR = Path('/opt/app-root/scripts/sql/eao_project_data')
 DSN = "PG:host='db' port='5432' dbname='map-db' user='map' password='map'"
 
 

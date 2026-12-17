@@ -21,13 +21,18 @@ does nothing, and an object_name nothing serves surfaces as a table no tile
 ever reads.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from map_api.services.local_layer_service import LOCAL_LAYERS, ogr
-from map_api.services.local_layer_service.ingest_spec import INGEST_SPECS
+from map_api.services.local_layer_service.ingest_spec import (
+    EAO_PROJECT_DATA, INGEST_SPECS, PIP_CONSULTATION_AREAS, _check_rows)
 
+
+# The specs that stage rows into a table here. A live layer's loads only its .lyrx.
+ROW_SPECS = sorted(name for name, spec in INGEST_SPECS.items() if not spec.styles_only)
 
 API_ROOT = Path(__file__).resolve().parents[3]
 SQL_ROOT = API_ROOT / 'scripts' / 'sql'
@@ -41,14 +46,14 @@ def test_spec_names_a_served_layer(name):
     assert spec.object_name in LOCAL_LAYERS
 
 
-@pytest.mark.parametrize('name', sorted(INGEST_SPECS))
+@pytest.mark.parametrize('name', ROW_SPECS)
 def test_target_table_comes_from_the_serving_registry(name):
     """The transform must write the table the tile SQL reads."""
     spec = INGEST_SPECS[name]
     assert spec.target_table == LOCAL_LAYERS[spec.object_name].table
 
 
-@pytest.mark.parametrize('name', sorted(INGEST_SPECS))
+@pytest.mark.parametrize('name', ROW_SPECS)
 def test_staging_table_is_not_the_target(name):
     """Staging into the served table would show a half-loaded extract."""
     spec = INGEST_SPECS[name]
@@ -61,7 +66,7 @@ def test_lock_keys_are_distinct():
     assert len(keys) == len(set(keys))
 
 
-@pytest.mark.parametrize('name', sorted(INGEST_SPECS))
+@pytest.mark.parametrize('name', ROW_SPECS)
 def test_the_layers_sql_files_exist(name):
     """Fixed filenames, so a spec carries a directory rather than three paths."""
     spec = INGEST_SPECS[name]
@@ -72,7 +77,7 @@ def test_the_layers_sql_files_exist(name):
         assert (directory / source.select).is_file()
 
 
-@pytest.mark.parametrize('name', sorted(INGEST_SPECS))
+@pytest.mark.parametrize('name', ROW_SPECS)
 def test_every_source_layer_is_named_in_its_select(name):
     """The FROM clause is what actually chooses the layer; the spec must agree.
 
@@ -86,7 +91,7 @@ def test_every_source_layer_is_named_in_its_select(name):
         assert source.name in select
 
 
-@pytest.mark.parametrize('name', sorted(INGEST_SPECS))
+@pytest.mark.parametrize('name', ROW_SPECS)
 def test_the_style_coverage_column_is_a_staged_column(name):
     """The guard matches the .lyrx's classes against this column's values.
 
@@ -101,6 +106,26 @@ def test_the_style_coverage_column_is_a_staged_column(name):
     select = (SQL_ROOT / spec.sql_dir / spec.sources[0].select).read_text(
         encoding='utf-8')
     assert column.upper() in select.upper()
+
+
+def test_a_live_layer_loads_only_its_lyrx():
+    """PIP is read from the BCGW, so its delivery is the custodian's colours alone."""
+    assert PIP_CONSULTATION_AREAS.styles_only
+    assert LOCAL_LAYERS[PIP_CONSULTATION_AREAS.object_name].live_reader is not None
+    assert PIP_CONSULTATION_AREAS.s3.sources == ()
+    assert PIP_CONSULTATION_AREAS.s3.lyrx
+
+
+@pytest.mark.parametrize('spec, message', [
+    (replace(PIP_CONSULTATION_AREAS, sources=EAO_PROJECT_DATA.sources), 'read live'),
+    (replace(PIP_CONSULTATION_AREAS, track_history=True), 'neither own'),
+    (replace(EAO_PROJECT_DATA, sources=()), 'needs sources'),
+    (replace(EAO_PROJECT_DATA, sql_dir=None), 'needs sources'),
+])
+def test_rows_must_match_how_the_layer_is_served(spec, message):
+    """Rows staged for a live layer fill nothing; a hosted layer without them stays empty."""
+    with pytest.raises(RuntimeError, match=message):
+        _check_rows('test', spec)
 
 
 # Where the scheduled ingest fetches from. These four are enforced at import by
