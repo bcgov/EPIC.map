@@ -12,7 +12,8 @@ auth:
 
 # Every EPIC application that embeds the map needs its origin here - the widget
 # runs in the host's page, so the host's origin is what the browser sends.
-corsOrigin: "https://map-web-c8b80a-dev.apps.gold.devops.gov.bc.ca,https://dev.centre.eao.gov.bc.ca"
+# eao-dev is Centre dev's other host.
+corsOrigin: "https://map-web-c8b80a-dev.apps.gold.devops.gov.bc.ca,https://dev.centre.eao.gov.bc.ca,https://eao-dev.apps.gold.devops.gov.bc.ca"
 
 # Keycloak clients whose tokens this API accepts. See ALLOWED_CLIENT_IDS in
 # map-api/src/map_api/config.py for why this is a list and not one audience.
