@@ -31,7 +31,7 @@ class PipReader:
         'feature_code',
     )
 
-    # Contact key, as transform.sql writes it -> column.
+    # Contact key, as LocalLayerFeatureSchema serves it -> column.
     CONTACT_COLUMNS = {
         'contactGuid': 'contact_guid',
         'organizationType': 'organization_type',

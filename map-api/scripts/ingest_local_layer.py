@@ -1004,6 +1004,13 @@ def load_style(args, spec, lyrx_path, connection) -> int:
     print(f'Translating {lyrx_path.name} ...')
     try:
         style, manifest = build_style(spec, lyrx_path)
+        carried = LOCAL_LAYERS[spec.object_name].properties
+        # Else every area draws in the default colour and the load still reads as fine.
+        if manifest.get('field') not in carried:
+            raise RefusedError([
+                f"{lyrx_path.name} colours by {manifest.get('field')}, which the tiles do not carry "
+                f"({', '.join(carried)}): the wrong .lyrx, or a renamed field"
+            ])
     except RefusedError as refusal:
         return refuse(connection, spec, refusal, lyrx_path.name, source_digest)
     classes = len(manifest.get('classes') or [])

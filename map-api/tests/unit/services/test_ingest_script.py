@@ -811,6 +811,19 @@ class TestLoadRefusesABadStyle:
         assert not [one for one in connection.statements if 'INSERT INTO cache.local_layer_styles' in one]
         assert connection.notes()['refusals'] == ['PIP.lyrx carries no layer definitions']
 
+    @pytest.mark.parametrize('field', ['CNSLTN_AREA_LABEL', 'CNSLTN_A_1'])
+    def test_a_lyrx_keyed_on_a_field_the_tiles_lack_is_refused(self, tmp_path, field):
+        """A renamed or shapefile-cut field would draw every area in the default colour."""
+        connection = FakeConnection(previous=None)
+
+        code = ingest.load(make_args(), PIP_CONSULTATION_AREAS,
+                           [], lyrx_file(tmp_path, lyrx_document(field=field)), connection, TARGET)
+
+        assert code == ingest.EXIT_REFUSED
+        assert connection.statuses == ['refused']
+        assert f'colours by {field.lower()}, which the tiles do not carry' in connection.notes()['refusals'][0]
+        assert not [one for one in connection.statements if 'INSERT INTO cache.local_layer_styles' in one]
+
 
 class TestMainForALiveLayer:
     """PIP's job loads its .lyrx alone: no extract, no staging table."""
