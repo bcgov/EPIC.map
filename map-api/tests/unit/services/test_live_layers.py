@@ -2,6 +2,7 @@
 import time
 from datetime import datetime
 from http import HTTPStatus
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -13,6 +14,7 @@ from map_api.schemas.local_layer import LocalLayerFeatureSchema
 from map_api.services.local_layer_service import (
     LOCAL_LAYERS, MVT_BUFFER, MVT_EXTENT, PIP_OBJECT_NAME, LocalLayerService, _is_near_bc)
 from map_api.services.local_layer_service.live import PipReader
+import map_api.services.local_layer_service.live_cache as cache_module
 from map_api.services.local_layer_service.live_cache import LiveCache
 from map_api.services.selection import Selection
 from map_api.utils.constant import LIVE_CACHE_SECONDS
@@ -26,8 +28,6 @@ ENDPOINT = f'/api/local/layers/{PIP_OBJECT_NAME}'
 
 # The z9 tile over -123, 49, and a square inside it.
 TILE = (9, 81, 175)
-# The tiles holding that square below zoom 9.
-LOW_TILES = ((6, 10, 21), (7, 20, 43), (8, 40, 87))
 A_SQUARE = 'POLYGON((-123 49, -123 49.1, -122.9 49.1, -122.9 49, -123 49))'
 
 PRIVATE_COLUMNS = (
@@ -66,8 +66,7 @@ def contact_row(**overrides):
 
 
 @pytest.mark.parametrize('sql', [
-    PipReader.AREAS_IN_BOX, PipReader.ALL_AREAS, PipReader.CONTACTS, PipReader.SHAPE, PipReader.TOUCHING,
-    PipReader.LAST_UPDATED,
+    PipReader.AREAS_IN_BOX, PipReader.CONTACTS, PipReader.SHAPE, PipReader.TOUCHING, PipReader.LAST_UPDATED,
 ])
 def test_no_query_asks_for_a_private_column(sql):
     """Named columns only, so nothing arrives that is not shown."""
@@ -129,9 +128,9 @@ def test_a_live_tile_holds_the_areas_oracle_returned(app, session):
     assert box['xmax'] - box['xmin'] == pytest.approx(bare * (1 + 2 * MVT_BUFFER / MVT_EXTENT), rel=0.002)
 
 
-@pytest.mark.parametrize('tile', [(9, 256, 170), (6, 32, 21)])
-def test_a_live_tile_away_from_bc_is_empty_unasked(app, session, tile, live_cache):
-    """London, at both depths; nor is it worth holding."""
+@pytest.mark.parametrize('tile', [(8, 40, 87), (9, 256, 170)])
+def test_a_live_tile_too_far_out_or_away_is_empty_unasked(app, session, tile, live_cache):
+    """Below zoom 9 there is no simplified copy to draw; nor is either worth holding."""
     with patch(ROWS) as rows:
         assert LocalLayerService.tile(live_pip(), *tile) == b''
 
@@ -161,63 +160,25 @@ def test_an_empty_live_tile_is_held_too(app, session):
     rows.assert_called_once()
 
 
-def test_low_zooms_are_cut_from_one_read_of_the_province(app, session):
-    """The whole province once, not once per tile."""
-    with patch(ROWS, return_value=[an_area()]) as rows:
-        tiles = [LocalLayerService.tile(live_pip(), *tile) for tile in LOW_TILES]
+def test_a_slow_read_leaves_the_tile_less_time(app, session, live_cache, monkeypatch):
+    """Its ten minutes count from the BCGW read, not from when it is stored."""
+    stored = time.time() + 5 * 60
+    monkeypatch.setattr(cache_module, 'time', SimpleNamespace(time=lambda: stored))
 
-    assert all(b'Taku River Tlingit First Nation' in tile for tile in tiles)
-    rows.assert_called_once()
-    assert rows.call_args.args[0] == PipReader.ALL_AREAS
-
-
-def test_the_province_is_held_simplified(app, session):
-    """As the hosted copy was, so a z6 tile does not read every vertex; and no contacts."""
-    circle = db.session.execute(
-        text("SELECT ST_AsText(ST_Buffer(ST_Point(-123, 49), 0.1, 'quad_segs=256'))")
-    ).scalar()
-    with patch(ROWS, return_value=[an_area(circle)]):
-        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
-
-    (held,), _ = LiveCache.get_rows('generalized/pip_consultation_areas')
-    points, west = db.session.execute(
-        text('SELECT ST_NPoints(g), ST_XMin(g) FROM ST_GeomFromWKB(:shape) AS g'), {'shape': held['shape']}
-    ).one()
-    assert points < 1025 / 4
-    # Web mercator metres for -123.1.
-    assert west == pytest.approx(-13_703_500, rel=1e-3)
-    assert set(held) == {'shape', *live_pip().properties}
-
-
-def test_an_area_without_a_shape_does_not_stop_the_province(app, session):
-    """The warehouse is not checked the way a delivered extract was."""
-    shapeless = {**an_area(), 'cnsltn_area_guid': 'NO_SHAPE', 'shape': None}
-
-    with patch(ROWS, return_value=[an_area(), shapeless]):
-        tile = LocalLayerService.tile(live_pip(), *LOW_TILES[0])
-
-    assert b'Taku River Tlingit First Nation' in tile
-    (held,), _ = LiveCache.get_rows('generalized/pip_consultation_areas')
-    assert held['cnsltn_area_guid'] == GUID
-
-
-def test_a_low_tile_lives_no_longer_than_the_province_it_was_cut_from(app, session, live_cache):
-    """Nine minutes into the province's ten, its tiles get one."""
     with patch(ROWS, return_value=[an_area()]):
-        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
-    rows, read = LiveCache.get_rows('generalized/pip_consultation_areas')
-    LiveCache.put_rows('generalized/pip_consultation_areas', rows, read - 9 * 60)
+        LocalLayerService.tile(live_pip(), *TILE)
 
-    LocalLayerService.tile(live_pip(), *LOW_TILES[1])
-
-    assert live_cache.expiries['live:tile/pip_consultation_areas/7/20/43'] == pytest.approx(60, abs=2)
+    expiry, = live_cache.expiries.values()
+    assert expiry == pytest.approx(LIVE_CACHE_SECONDS - 5 * 60, abs=2)
 
 
-def test_a_province_read_ten_minutes_ago_is_not_held(app, session, live_cache):
-    """Nothing is held past BCGW's limit, even for a second."""
-    LiveCache.put_rows('generalized/pip_consultation_areas', [], time.time() - LIVE_CACHE_SECONDS)
+def test_a_tile_is_held_ten_minutes_from_its_read(app, live_cache):
+    """Not from when it was stored, so a slow build does not stretch BCGW's limit."""
+    with app.app_context():
+        LiveCache.put('tile/a', b'nine minutes old', time.time() - 9 * 60)
+        LiveCache.put('tile/b', b'ten minutes old', time.time() - LIVE_CACHE_SECONDS)
 
-    assert live_cache.values == {}
+    assert live_cache.expiries == {'live:tile/a': pytest.approx(60, abs=2)}
 
 
 def test_without_redis_a_tile_is_read_live(app, session, monkeypatch):
@@ -226,16 +187,6 @@ def test_without_redis_a_tile_is_read_live(app, session, monkeypatch):
 
     with patch(ROWS, return_value=[an_area()]):
         assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *TILE)
-
-
-def test_without_redis_low_zooms_are_unavailable_unasked(app, session, monkeypatch):
-    """Else every zoomed-out tile would read the whole province again."""
-    monkeypatch.setattr(LiveCache, '_client', FakeRedis(down=True))
-
-    with patch(ROWS) as rows, pytest.raises(ServiceUnavailableError):
-        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
-
-    rows.assert_not_called()
 
 
 def test_a_live_tile_is_not_stored_by_the_browser(app, client, jwt, session):
@@ -310,8 +261,8 @@ def test_a_live_search_of_nothing_is_not_sent(app, session):
     rows.assert_not_called()
 
 
-def test_a_live_layer_is_drawn_from_its_style_s_zoom(app, session):
-    """Zoom 6, as the hosted copy was, now that the province is held simplified."""
+def test_a_live_layer_is_floored_at_zoom_nine(app, session):
+    """Which is what makes the panel say to zoom in."""
     db.session.execute(
         text("""
             INSERT INTO cache.local_layer_styles (object_name, source_layer, style, manifest)
@@ -320,7 +271,7 @@ def test_a_live_layer_is_drawn_from_its_style_s_zoom(app, session):
         {'name': PIP_OBJECT_NAME},
     )
 
-    assert LocalLayerService.style(PIP_OBJECT_NAME)['source']['min_zoom'] == 6
+    assert LocalLayerService.style(PIP_OBJECT_NAME)['source']['min_zoom'] == 9
 
 
 def test_a_live_layer_is_dated_by_the_warehouse(app, client, jwt, session):

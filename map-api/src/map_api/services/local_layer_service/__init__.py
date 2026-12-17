@@ -22,18 +22,15 @@ construction, where a vector tile is drawn by the client - which is why the
 """
 
 import math
-import threading
 import time
 from typing import NamedTuple, Optional
 
 from flask import current_app
 from sqlalchemy import text
 
-from map_api.exceptions import ServiceUnavailableError
 from map_api.models.db import db
 from map_api.services.layer_access_service import LayerAccessService
-from map_api.utils.constant import (
-    BC_EXTENT, LIVE_EXTENT_MARGIN_DEGREES, LIVE_GENERALIZE_METRES, LIVE_OUTLINE_SIMPLIFY_METRES)
+from map_api.utils.constant import BC_EXTENT, LIVE_EXTENT_MARGIN_DEGREES, LIVE_OUTLINE_SIMPLIFY_METRES
 
 from .live import BCGW_SRID, PipReader
 from .live_cache import LiveCache
@@ -155,11 +152,6 @@ MVT_BUFFER = 64
 # vertices are read only to be snapped onto the same integers.
 GENERALIZED_BELOW_ZOOM = 9
 
-# One read of a live layer's whole province at a time.
-_GENERALIZING = threading.Lock()
-
-UNCACHED_MESSAGE = 'This layer cannot be drawn this far out just now. Please zoom in or try again.'
-
 # The deepest zoom tiles are generated for. Above it the client overzooms,
 # which is indistinguishable at these stroke widths and the main lever on how
 # much work a pan costs.
@@ -210,91 +202,46 @@ class LocalLayerService:
 
     @classmethod
     def _live_tile(cls, layer: LocalLayer, z: int, x: int, y: int) -> bytes:
-        """Build a tile from the BCGW, or take it from the cache."""
-        if not _is_near_bc(z, x, y):
+        """Build a tile from the BCGW, or take it from the cache. Nothing below zoom 9."""
+        if z < GENERALIZED_BELOW_ZOOM or not _is_near_bc(z, x, y):
             return b''
 
         key = f'tile/{layer.mvt_layer}/{z}/{x}/{y}'
         tile = LiveCache.get(key)
         if tile is None:
-            tile, read = cls._read_live_tile(layer, z, x, y)
-            # No longer than what it was cut from.
+            # Counted from the read, so nothing is held past BCGW's limit.
+            read = time.time()
+            tile = cls._read_live_tile(layer, z, x, y)
             LiveCache.put(key, tile, read)
         return tile
 
     @classmethod
-    def _read_live_tile(cls, layer: LocalLayer, z: int, x: int, y: int) -> tuple:
-        """Return a tile and when its areas were read: from the simplified province when zoomed out."""
+    def _read_live_tile(cls, layer: LocalLayer, z: int, x: int, y: int) -> bytes:
+        """Build a tile from the areas the BCGW has in it."""
         address = {'z': z, 'x': x, 'y': y}
-        if z < GENERALIZED_BELOW_ZOOM:
-            areas, read = cls._generalized(layer)
-            srid = HOSTED_SRID
-        else:
-            # Segmentized because a straight tile edge is a curve in Albers.
-            box = db.session.execute(
-                text(f"""
-                    SELECT ST_XMin(env) AS xmin, ST_YMin(env) AS ymin, ST_XMax(env) AS xmax, ST_YMax(env) AS ymax
-                    FROM (
-                        SELECT ST_Transform(ST_Segmentize(tile, ST_Perimeter(tile) / 32), {BCGW_SRID}) AS env
-                        FROM ST_TileEnvelope(:z, :x, :y, margin => :margin) AS tile
-                    ) AS projected
-                """),
-                {**address, 'margin': MVT_BUFFER / MVT_EXTENT},
-            ).mappings().one()
-            areas, read, srid = layer.live_reader.areas_in_box(**box), time.time(), BCGW_SRID
+        # Segmentized because a straight tile edge is a curve in Albers.
+        box = db.session.execute(
+            text(f"""
+                SELECT ST_XMin(env) AS xmin, ST_YMin(env) AS ymin, ST_XMax(env) AS xmax, ST_YMax(env) AS ymax
+                FROM (
+                    SELECT ST_Transform(ST_Segmentize(tile, ST_Perimeter(tile) / 32), {BCGW_SRID}) AS env
+                    FROM ST_TileEnvelope(:z, :x, :y, margin => :margin) AS tile
+                ) AS projected
+            """),
+            {**address, 'margin': MVT_BUFFER / MVT_EXTENT},
+        ).mappings().one()
+
+        areas = layer.live_reader.areas_in_box(**box)
         if not areas:
-            return b'', read
+            return b''
 
         columns = ', '.join(layer.properties)
         source = f"""(
-            SELECT ST_Transform(ST_GeomFromWKB(shape, {srid}), {HOSTED_SRID}) AS geom, {columns}
+            SELECT ST_Transform(ST_GeomFromWKB(shape, {BCGW_SRID}), {HOSTED_SRID}) AS geom, {columns}
             FROM unnest(:shape, {', '.join(f':{name}' for name in layer.properties)}) AS r (shape, {columns})
         )"""
         arrays = {name: [area[name] for area in areas] for name in ('shape', *layer.properties)}
-        return cls._encode(layer, source, 'a.geom', {**address, **arrays}), read
-
-    @classmethod
-    def _generalized(cls, layer: LocalLayer) -> tuple:
-        """Return every area simplified, in web mercator, and when: one BCGW read per cache life."""
-        key = f'generalized/{layer.mvt_layer}'
-        held = LiveCache.get_rows(key)
-        if held is not None:
-            return held
-
-        with _GENERALIZING:
-            # Read by another thread while this one waited.
-            held = LiveCache.get_rows(key)
-            if held is None:
-                # With nowhere to hold it, every tile would read the whole province again.
-                if not LiveCache.answers():
-                    raise ServiceUnavailableError(UNCACHED_MESSAGE)
-                read = time.time()
-                held = cls._generalize(layer, layer.live_reader.all_areas()), read
-                LiveCache.put_rows(key, *held)
-        return held
-
-    @staticmethod
-    def _generalize(layer: LocalLayer, areas: list) -> list:
-        """Simplify BC Albers shapes as the hosted copy was, returned as web mercator WKB."""
-        if not areas:
-            return []
-        columns = ', '.join(layer.properties)
-        rows = db.session.execute(
-            text(f"""
-                SELECT ST_AsBinary(ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Transform(
-                           ST_SimplifyPreserveTopology(ST_GeomFromWKB(shape, {BCGW_SRID}), :tolerance),
-                           {HOSTED_SRID})), 3))) AS shape,
-                       {columns}
-                FROM unnest(:shape, {', '.join(f':{name}' for name in layer.properties)}) AS r (shape, {columns})
-                -- One area without a shape would otherwise fail every zoomed-out tile.
-                WHERE shape IS NOT NULL
-            """),
-            {
-                'tolerance': LIVE_GENERALIZE_METRES,
-                **{name: [area[name] for area in areas] for name in ('shape', *layer.properties)},
-            },
-        ).mappings().all()
-        return [{**row, 'shape': bytes(row['shape'])} for row in rows]
+        return cls._encode(layer, source, 'a.geom', {**address, **arrays})
 
     @staticmethod
     def _encode(layer: LocalLayer, source: str, geometry: str, params: dict) -> bytes:
@@ -437,11 +384,15 @@ class LocalLayerService:
 
         style, manifest = row
         style = style or {}
+        min_zoom = (style.get('source') or {}).get('minZoom')
+        layer = LOCAL_LAYERS.get(object_name)
+        if layer and layer.live_reader:
+            min_zoom = max(min_zoom or 0, GENERALIZED_BELOW_ZOOM)
         # Snake case: the schema renames the keys for the wire, and camelCase
         # here would have marshmallow drop the fields.
         return {
             'source': {
-                'min_zoom': (style.get('source') or {}).get('minZoom'),
+                'min_zoom': min_zoom,
                 # Ours, not the style document's.
                 'max_zoom': MAX_TILE_ZOOM,
             },

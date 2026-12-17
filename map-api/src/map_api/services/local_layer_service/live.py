@@ -44,26 +44,20 @@ class PipReader:
         'phoneNumber': 'contact_phone_number',
     }
 
-    # Each area once, with how many contacts repeat it.
-    _AREAS = """
+    AREAS_IN_BOX = f"""
         select cnsltn_area_guid, cnsltn_area_name, contact_count,
                sdo_util.to_wkbgeometry(shape) as shape
         from (
             select t.cnsltn_area_guid, t.cnsltn_area_name, t.shape,
                    count(*) over (partition by t.cnsltn_area_guid) as contact_count,
                    row_number() over (partition by t.cnsltn_area_guid order by t.objectid) as repeat
-            from {table} t
-            {where}
+            from {TABLE} t
+            where sdo_filter(t.shape, sdo_geometry(
+                2003, {BCGW_SRID}, null, sdo_elem_info_array(1, 1003, 3),
+                sdo_ordinate_array(:xmin, :ymin, :xmax, :ymax))) = 'TRUE'
         )
         where repeat = 1
     """
-
-    AREAS_IN_BOX = _AREAS.format(table=TABLE, where=f"""
-            where sdo_filter(t.shape, sdo_geometry(
-                2003, {BCGW_SRID}, null, sdo_elem_info_array(1, 1003, 3),
-                sdo_ordinate_array(:xmin, :ymin, :xmax, :ymax))) = 'TRUE'""")
-
-    ALL_AREAS = _AREAS.format(table=TABLE, where='')
 
     CONTACTS = f"""
         select {', '.join((*AREA_COLUMNS, *CONTACT_COLUMNS.values()))}
@@ -91,11 +85,6 @@ class PipReader:
     def areas_in_box(cls, xmin: float, ymin: float, xmax: float, ymax: float) -> list:
         """Return what a tile carries for each area in a BC Albers box, plus its `shape` as WKB."""
         return ProxyService.rows(cls.AREAS_IN_BOX, xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
-
-    @classmethod
-    def all_areas(cls) -> list:
-        """Return what areas_in_box does, for the whole province."""
-        return ProxyService.rows(cls.ALL_AREAS)
 
     @classmethod
     def record(cls, guid: str) -> Optional[dict]:

@@ -378,7 +378,3 @@ LIVE_CACHE_SECONDS = 10 * 60
 
 # How long one Redis call may take before the cache is skipped.
 LIVE_CACHE_TIMEOUT_SECONDS = 0.5
-
-# Simplification of the province-wide copy below GENERALIZED_BELOW_ZOOM, in metres in BC Albers:
-# the hosted copy's 250 in EPSG:3857, on the ground at 54N.
-LIVE_GENERALIZE_METRES = 150
