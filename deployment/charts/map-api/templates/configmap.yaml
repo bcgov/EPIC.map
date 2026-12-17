@@ -25,5 +25,6 @@ data:
   SHOW_PIP_LAYER: {{ .Values.showPipLayer | quote }}
   # RESTRICTED_LAYER_USERS comes from map-api-secrets.
   RESTRICT_LAYER_ACCESS: {{ .Values.restrictLayerAccess | quote }}
+  LIVE_BCGW_LAYERS: {{ .Values.bcgw.liveLayers | quote }}
   PYTHONBUFFERED: "{{ .Values.python.pythonBuffered }}"
   CONNECT_TIMEOUT: "{{ .Values.python.connectTimeout }}"

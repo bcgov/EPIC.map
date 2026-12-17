@@ -89,6 +89,13 @@ showPipLayer: false
 # Limits restricted layers to the users in RESTRICTED_LAYER_USERS; everyone else gets a 404.
 restrictLayerAccess: false
 
+bcgw:
+  # Created by hand in the namespace: the proxy account's connection details.
+  secret: map-bcgw
+  # Object names read from BCGW Oracle instead of our copy, comma separated.
+  # Needs the secret above. Behind the same Track gate as the rest of the API.
+  liveLayers: ""
+
 # A rollout surges a second pod before dropping the old one. Environments with
 # quota headroom keep that; see values.dev.yaml for the namespace that doesn't.
 rollout:

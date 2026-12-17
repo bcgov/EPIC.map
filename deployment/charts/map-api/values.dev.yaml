@@ -24,6 +24,10 @@ allowedAppGroups: "TRACK"
 # Serves the hosted PIP layer: favourite, tiles, records and What's here.
 showPipLayer: true
 
+# Read from BCGW Delivery with the proxy account in map-bcgw.
+bcgw:
+  liveLayers: WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP
+
 # EPIC.Track's API base URL for this environment, without /api/v1.
 epicTrack:
   apiUrl: "https://epictrack-api-c8b80a-dev.apps.gold.devops.gov.bc.ca"
