@@ -72,8 +72,10 @@ This prompts for the password, so it stays out of your shell history:
       --from-literal=BCGW_DB_PASSWORD="$BCGW_PW"
     unset BCGW_PW
 
-Then set `restrictLayerAccess: true` and `bcgw.liveLayers`, and upgrade the chart. PIP read live
-draws from zoom 9, not 6. Its style still comes from the ingest, so leave that running.
+Then set `bcgw.liveLayers` and upgrade the chart. Without the secret, PIP answers 503. It sits
+behind the same Track-role gate as the rest of the API, and `restrictLayerAccess` narrows it to
+named users. PIP read live draws from zoom 9, not 6. Its style still comes from the ingest, so
+leave that running.
 
 ## Creating `map-ingest-s3`
 

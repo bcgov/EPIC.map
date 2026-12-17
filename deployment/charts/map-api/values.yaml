@@ -93,7 +93,7 @@ bcgw:
   # Created by hand in the namespace: the proxy account's connection details.
   secret: map-bcgw
   # Object names read from BCGW Oracle instead of our copy, comma separated.
-  # Needs the secret above, and restrictLayerAccess or the pod will not start.
+  # Needs the secret above. Behind the same Track gate as the rest of the API.
   liveLayers: ""
 
 # A rollout surges a second pod before dropping the old one. Environments with

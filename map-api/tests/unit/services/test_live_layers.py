@@ -13,7 +13,7 @@ from map_api.services.local_layer_service import (
     LOCAL_LAYERS, PIP_OBJECT_NAME, LocalLayerService, _is_near_bc, validate_live_layers)
 from map_api.services.local_layer_service.live import PipReader
 from map_api.services.selection import Selection
-from tests.utilities.factory_utils import TEST_AUTH_GUID, factory_auth_header, restrict_layers
+from tests.utilities.factory_utils import factory_auth_header, factory_user, restrict_layers
 
 
 GUID = '44AD0BF7899D42CDBFC9597FA963A1CE'
@@ -32,8 +32,7 @@ PRIVATE_COLUMNS = (
 
 @pytest.fixture()
 def live(app, monkeypatch):
-    """Read PIP live, as a user allowed to see it."""
-    restrict_layers(app, monkeypatch, TEST_AUTH_GUID)
+    """Read PIP live, behind the same checks as the hosted copy."""
     monkeypatch.setitem(app.config, 'LIVE_BCGW_LAYERS', [PIP_OBJECT_NAME])
 
 
@@ -91,21 +90,19 @@ def test_an_unknown_area_is_none():
     rows.assert_called_once()
 
 
-@pytest.mark.parametrize('config, message', [
-    ({'LIVE_BCGW_LAYERS': ['WHSE_FAKE.TYPO'], 'RESTRICT_LAYER_ACCESS': True}, 'cannot be read live'),
-    ({'LIVE_BCGW_LAYERS': [PIP_OBJECT_NAME], 'RESTRICT_LAYER_ACCESS': False}, 'RESTRICT_LAYER_ACCESS'),
-])
-def test_a_bad_live_layer_stops_start_up(config, message):
-    """A typo, or a restricted layer with nothing restricting it."""
-    with pytest.raises(ValueError, match=message):
-        validate_live_layers(config)
+def test_an_unknown_live_layer_stops_start_up():
+    """A typo would otherwise serve the hosted copy and look live."""
+    with pytest.raises(ValueError, match='cannot be read live'):
+        validate_live_layers({'LIVE_BCGW_LAYERS': ['WHSE_FAKE.TYPO']})
 
 
 @pytest.mark.parametrize('config', [
-    {}, {'LIVE_BCGW_LAYERS': []}, {'LIVE_BCGW_LAYERS': [PIP_OBJECT_NAME], 'RESTRICT_LAYER_ACCESS': True},
+    {}, {'LIVE_BCGW_LAYERS': []},
+    {'LIVE_BCGW_LAYERS': [PIP_OBJECT_NAME]},
+    {'LIVE_BCGW_LAYERS': [PIP_OBJECT_NAME], 'RESTRICT_LAYER_ACCESS': True},
 ])
 def test_a_good_live_setting_starts(config):
-    """Nothing live, or PIP with the access check on."""
+    """Nothing live, or PIP with or without the named list."""
     validate_live_layers(config)
 
 
@@ -242,7 +239,7 @@ def test_a_live_layer_is_dated_by_the_warehouse(app, client, jwt, session, live)
 
 def test_a_live_layer_is_never_asked_for_by_an_unlisted_user(app, client, jwt, session, live, monkeypatch):
     """BCGW trusts us to check, so the check comes first."""
-    monkeypatch.setitem(app.config, 'RESTRICTED_LAYER_USERS', [])
+    restrict_layers(app, monkeypatch)
     endpoints = ('', '/style', '/tiles/9/81/175', f'/features/{GUID}')
 
     with patch(ROWS) as rows:
@@ -260,3 +257,68 @@ def test_an_unreachable_warehouse_is_unavailable(app, client, jwt, session, live
         response = client.get(f'{ENDPOINT}/tiles/9/81/175', headers=factory_auth_header(jwt))
 
     assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+
+
+LAYER_PATHS = ('', '/style', '/tiles/9/81/175', f'/features/{GUID}')
+
+
+def answer(sql, **_):
+    """Oracle's answer to anything: no areas, and a max() of nothing."""
+    return [{'updated': None}] if 'max(' in sql else []
+
+
+def ask_everywhere(client, headers):
+    """Ask for PIP by every route: its own endpoints, What's here and favourites."""
+    with patch(ROWS, side_effect=answer) as rows:
+        codes = [client.get(f'{ENDPOINT}{path}', headers=headers).status_code for path in LAYER_PATHS]
+        here = client.post(
+            '/api/whats-here', headers=headers, json={'selection': ['{F1}'], 'hosted': [PIP_OBJECT_NAME]}
+        )
+        favourites = client.get('/api/users/me/favourites', headers=headers)
+    return codes, here, PIP_OBJECT_NAME in favourites.get_data(as_text=True), rows
+
+
+@pytest.mark.parametrize('claims, refused', [
+    (None, HTTPStatus.UNAUTHORIZED),
+    ({'exp': 1}, HTTPStatus.UNAUTHORIZED),
+    ({'azp': 'some-other-app'}, HTTPStatus.UNAUTHORIZED),
+    ({'groups': []}, HTTPStatus.FORBIDDEN),
+    ({'groups': ['/COMPLIANCE/VIEWER']}, HTTPStatus.FORBIDDEN),
+    ({'groups': ['/TRACK/NO_ROLE']}, HTTPStatus.FORBIDDEN),
+])
+def test_a_live_layer_keeps_the_app_gate(app, client, jwt, session, live, claims, refused):
+    """No valid token from an allowed app, or no Track role: refused before Oracle is asked."""
+    factory_user()
+    headers = {} if claims is None else factory_auth_header(jwt, **claims)
+
+    codes, here, listed, rows = ask_everywhere(client, headers)
+
+    assert codes == [refused] * len(LAYER_PATHS)
+    assert here.status_code == refused
+    assert not listed
+    rows.assert_not_called()
+
+
+def test_a_switched_off_live_layer_is_never_asked_for(app, client, jwt, session, live, monkeypatch):
+    """SHOW_PIP_LAYER off hides it as it hides the copy."""
+    monkeypatch.setitem(app.config, 'SHOW_PIP_LAYER', False)
+    factory_user()
+
+    codes, here, listed, rows = ask_everywhere(client, factory_auth_header(jwt))
+
+    assert codes == [HTTPStatus.NOT_FOUND] * len(LAYER_PATHS)
+    assert here.json['results'][0]['status'] == 'error'
+    assert not listed
+    rows.assert_not_called()
+
+
+def test_a_track_user_reads_a_live_layer(app, client, jwt, session, live):
+    """The control for the two above: the same requests do reach Oracle."""
+    factory_user()
+
+    codes, here, listed, rows = ask_everywhere(client, factory_auth_header(jwt))
+
+    assert codes[0] == HTTPStatus.OK
+    assert here.json['results'][0]['status'] == 'empty'
+    assert listed
+    assert rows.called

@@ -165,12 +165,10 @@ def is_live(object_name: str) -> bool:
 
 
 def validate_live_layers(config) -> None:
-    """Refuse to start with a live layer that cannot be read, or that anyone could read."""
+    """Refuse to start with a live layer that cannot be read."""
     for object_name in config.get('LIVE_BCGW_LAYERS') or []:
         if object_name not in LIVE_READERS:
             raise ValueError(f'LIVE_BCGW_LAYERS names {object_name}, which cannot be read live.')
-        if LOCAL_LAYERS[object_name].access_controlled and not config.get('RESTRICT_LAYER_ACCESS'):
-            raise ValueError(f'{object_name} cannot be read live unless RESTRICT_LAYER_ACCESS is on.')
 
 
 # Integer units per tile side. 4096 is what every renderer assumes.
