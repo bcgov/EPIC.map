@@ -189,6 +189,18 @@ def test_the_province_is_held_simplified(app, session):
     assert set(held) == {'shape', *live_pip().properties}
 
 
+def test_an_area_without_a_shape_does_not_stop_the_province(app, session):
+    """The warehouse is not checked the way a delivered extract was."""
+    shapeless = {**an_area(), 'cnsltn_area_guid': 'NO_SHAPE', 'shape': None}
+
+    with patch(ROWS, return_value=[an_area(), shapeless]):
+        tile = LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert b'Taku River Tlingit First Nation' in tile
+    (held,), _ = LiveCache.get_rows('generalized/pip_consultation_areas')
+    assert held['cnsltn_area_guid'] == GUID
+
+
 def test_a_low_tile_lives_no_longer_than_the_province_it_was_cut_from(app, session, live_cache):
     """Nine minutes into the province's ten, its tiles get one."""
     with patch(ROWS, return_value=[an_area()]):

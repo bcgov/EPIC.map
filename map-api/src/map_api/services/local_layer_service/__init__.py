@@ -286,6 +286,8 @@ class LocalLayerService:
                            {HOSTED_SRID})), 3))) AS shape,
                        {columns}
                 FROM unnest(:shape, {', '.join(f':{name}' for name in layer.properties)}) AS r (shape, {columns})
+                -- One area without a shape would otherwise fail every zoomed-out tile.
+                WHERE shape IS NOT NULL
             """),
             {
                 'tolerance': LIVE_GENERALIZE_METRES,
