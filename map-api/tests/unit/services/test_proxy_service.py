@@ -1,4 +1,5 @@
 """Tests for the BCGW connection, with a stand-in for the driver."""
+import traceback
 from unittest.mock import MagicMock, patch
 
 import oracledb
@@ -82,7 +83,9 @@ def test_a_failure_is_unavailable_and_logs_only_its_code(cursor, caplog):
     with pytest.raises(ServiceUnavailableError) as raised:
         ProxyService.rows('select 1')
 
-    assert raised.value.__cause__ is None
+    # Raised from None, so a logged traceback does not carry Oracle's message either.
+    assert raised.value.__suppress_context__
+    assert 'secret value' not in ''.join(traceback.format_exception(raised.value))
     assert 'ORA-00942' in caplog.text
     assert 'secret value' not in caplog.text
 

@@ -10,7 +10,7 @@ from map_api.exceptions import ServiceUnavailableError
 from map_api.models.db import db
 from map_api.schemas.local_layer import LocalLayerFeatureSchema
 from map_api.services.local_layer_service import (
-    LOCAL_LAYERS, PIP_OBJECT_NAME, LocalLayerService, _is_near_bc, validate_live_layers)
+    LOCAL_LAYERS, MVT_BUFFER, MVT_EXTENT, PIP_OBJECT_NAME, LocalLayerService, _is_near_bc, validate_live_layers)
 from map_api.services.local_layer_service.live import PipReader
 from map_api.services.selection import Selection
 from tests.utilities.factory_utils import factory_auth_header, factory_user, restrict_layers
@@ -127,7 +127,11 @@ def test_a_live_tile_holds_the_areas_oracle_returned(app, session):
     assert b'Taku River Tlingit First Nation' in tile
     assert GUID.encode() in tile
     box = rows.call_args.kwargs
-    assert box['xmax'] - box['xmin'] == pytest.approx(52_000, rel=0.1)
+    bare = db.session.execute(text(
+        'SELECT ST_XMax(e) - ST_XMin(e) FROM ST_Transform(ST_Segmentize(ST_TileEnvelope(9, 81, 175), 100), 3005) AS e'
+    )).scalar()
+    # The tile plus its buffer each side, so areas just past a seam are drawn.
+    assert box['xmax'] - box['xmin'] == pytest.approx(bare * (1 + 2 * MVT_BUFFER / MVT_EXTENT), rel=0.002)
 
 
 def test_a_live_tile_matches_the_hosted_one(app, session):
@@ -203,7 +207,11 @@ def test_a_live_search_sends_one_outline_and_caps_the_list(app, session):
 
     assert (len(features), matched) == (2, 3)
     assert features[0] == {'id': '0', 'name': 'Nation 0', 'properties': []}
-    assert rows.call_args.kwargs['outline'].startswith('POLYGON((')
+    sent = rows.call_args.kwargs
+    assert sent['outline'].startswith('POLYGON((')
+    # Oracle wants counterclockwise rings, and an outline longer than a string as a CLOB.
+    assert db.session.execute(text('SELECT ST_IsPolygonCCW(ST_GeomFromText(:wkt))'), {'wkt': sent['outline']}).scalar()
+    assert sent['clobs'] == ('outline',)
 
 
 def test_a_live_search_of_nothing_is_not_sent(app, session):

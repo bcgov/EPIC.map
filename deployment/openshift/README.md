@@ -15,7 +15,7 @@ its `openshift/*.secret.yml`.
 | `map-db-pguser-map-db` | the Crunchy operator, on install | `user`, `password`, `dbname`, `host`, `port`, `uri` |
 | `map-redis` | the `map-redis` chart, on first install | `REDIS_PASSWORD`, `REDIS_URL` |
 
-Only the first two are values a human has to know. The other two are generated in the cluster on
+Only the first three are values a human has to know. The other two are generated in the cluster on
 install and never pass through git, a values file, or a CI log - which is why neither chart
 takes a password as a value.
 
