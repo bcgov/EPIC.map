@@ -16,7 +16,8 @@
 The account is the application's, not the person's: callers must check the user first.
 """
 import threading
-from typing import Optional
+from contextlib import contextmanager
+from typing import Iterator, Optional
 
 import oracledb
 from flask import current_app
@@ -41,15 +42,33 @@ class ProxyService:
     @classmethod
     def rows(cls, sql: str, clobs: tuple = (), **binds) -> list:
         """Return the rows of a query as dicts; `clobs` names the binds too long for a string."""
+        with cls._cursor(sql, binds, clobs=clobs) as cursor:
+            names = [column[0].lower() for column in cursor.description]
+            return [dict(zip(names, row)) for row in cursor]
+
+    @classmethod
+    def batches(cls, sql: str, size: int, **binds) -> Iterator[list]:
+        """Yield the rows of a query as dicts, `size` at a time, holding one connection throughout."""
+        with cls._cursor(sql, binds, size=size) as cursor:
+            names = [column[0].lower() for column in cursor.description]
+            while rows := cursor.fetchmany(size):
+                yield [dict(zip(names, row)) for row in rows]
+
+    @classmethod
+    @contextmanager
+    def _cursor(cls, sql: str, binds: dict, clobs: tuple = (), size: Optional[int] = None):
+        """Run a query; any Oracle failure while it is open, fetching included, is a 503."""
         try:
             with cls._connections().acquire() as connection:
                 connection.call_timeout = BCGW_DB_CALL_TIMEOUT_MS
                 with connection.cursor() as cursor:
+                    if size:
+                        # One round trip per batch.
+                        cursor.arraysize, cursor.prefetchrows = size, size + 1
                     if clobs:
                         cursor.setinputsizes(**{name: oracledb.DB_TYPE_CLOB for name in clobs})
                     cursor.execute(sql, binds, fetch_lobs=False)
-                    names = [column[0].lower() for column in cursor.description]
-                    return [dict(zip(names, row)) for row in cursor]
+                    yield cursor
         except oracledb.Error as exc:
             # The code only: a message can quote the data.
             code = getattr(exc.args[0], 'full_code', None) if exc.args else None

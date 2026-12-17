@@ -90,6 +90,43 @@ def test_a_failure_is_unavailable_and_logs_only_its_code(cursor, caplog):
     assert 'secret value' not in caplog.text
 
 
+def test_batches_come_a_set_size_at_a_time_on_one_connection(cursor):
+    """So reading the whole province never holds all of it at once."""
+    cursor.description = [('CNSLTN_AREA_GUID',)]
+    cursor.fetchmany.side_effect = [[('A1',), ('A2',)], [('A3',)], []]
+
+    assert list(ProxyService.batches('select 1', 2)) == [
+        [{'cnsltn_area_guid': 'A1'}, {'cnsltn_area_guid': 'A2'}], [{'cnsltn_area_guid': 'A3'}]]
+    cursor.execute.assert_called_once_with('select 1', {}, fetch_lobs=False)
+    cursor.fetchmany.assert_called_with(2)
+    assert cursor.arraysize == 2
+    cursor.create_pool.return_value.acquire.assert_called_once()
+
+
+def test_batches_left_part_way_give_their_connection_back(cursor):
+    """As a build that fails between batches does."""
+    cursor.description = [('CNSLTN_AREA_GUID',)]
+    cursor.fetchmany.side_effect = [[('A1',)], [('A2',)], []]
+
+    batches = ProxyService.batches('select 1', 1)
+    next(batches)
+    batches.close()
+
+    cursor.create_pool.return_value.acquire.return_value.__exit__.assert_called_once()
+
+
+def test_a_failure_between_batches_is_unavailable_and_logs_only_its_code(cursor, caplog):
+    """Fetching is a round trip too."""
+    cursor.description = [('CNSLTN_AREA_GUID',)]
+    cursor.fetchmany.side_effect = [[('A1',)], oracle_error()]
+
+    with pytest.raises(ServiceUnavailableError):
+        list(ProxyService.batches('select 1', 1))
+
+    assert 'ORA-00942' in caplog.text
+    assert 'secret value' not in caplog.text
+
+
 def test_missing_settings_are_named_not_attempted(app, caplog):
     """The test config has no host, which is also what an environment without the secret has."""
     with app.app_context(), patch('map_api.services.proxy_service.oracledb.create_pool') as create_pool:

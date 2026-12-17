@@ -6,34 +6,102 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+import redis
 from sqlalchemy import text
 
 from map_api.exceptions import ServiceUnavailableError
 from map_api.models.db import db
 from map_api.schemas.local_layer import LocalLayerFeatureSchema
+import map_api.services.local_layer_service as service_module
 from map_api.services.local_layer_service import (
-    LOCAL_LAYERS, MVT_BUFFER, MVT_EXTENT, PIP_OBJECT_NAME, LocalLayerService, _is_near_bc)
+    LOCAL_LAYERS, MVT_BUFFER, MVT_EXTENT, PIP_OBJECT_NAME, WEB_MERCATOR_HALF, LocalLayerService, _is_near_bc, _tile_box)
 from map_api.services.local_layer_service.live import PipReader
 import map_api.services.local_layer_service.live_cache as cache_module
 from map_api.services.local_layer_service.live_cache import LiveCache
 from map_api.services.selection import Selection
-from map_api.utils.constant import LIVE_CACHE_SECONDS, LIVE_CACHE_TIMEOUT_SECONDS
+from map_api.utils.constant import (
+    LIVE_BATCH_AREAS, LIVE_CACHE_SECONDS, LIVE_CACHE_TIMEOUT_SECONDS, LIVE_REFRESH_AHEAD_SECONDS, LIVE_RETRY_SECONDS)
 from tests.utilities.factory_utils import factory_auth_header, factory_user, restrict_layers
 from tests.utilities.fake_redis import FakeRedis
 
 
 GUID = '44AD0BF7899D42CDBFC9597FA963A1CE'
 ROWS = 'map_api.services.local_layer_service.live.ProxyService.rows'
+BATCHES = 'map_api.services.local_layer_service.live.ProxyService.batches'
+PROVINCE = 'province/pip_consultation_areas'
 ENDPOINT = f'/api/local/layers/{PIP_OBJECT_NAME}'
 
 # The z9 tile over -123, 49, and a square inside it.
 TILE = (9, 81, 175)
 A_SQUARE = 'POLYGON((-123 49, -123 49.1, -122.9 49.1, -122.9 49, -123 49))'
+# The tiles holding that square below zoom 9.
+LOW_TILES = ((6, 10, 21), (7, 20, 43), (8, 40, 87))
+# Near Fort Nelson, in none of those tiles.
+FAR_SQUARE = 'POLYGON((-122.7 58.8, -122.7 58.9, -122.6 58.9, -122.6 58.8, -122.7 58.8))'
 
 PRIVATE_COLUMNS = (
     'contact_email_address', 'contact_fax_number', 'contact_title', 'public_contact_comment',
     'private_contact_comment', 'contact_metadata', 'contact_additional_information',
 )
+
+
+class Threads:
+    """Stands in for threading in the service: records each refresh rather than starting it."""
+
+    def __init__(self):
+        """Start with none."""
+        self.started = []
+
+    def Thread(self, target, daemon):  # noqa: N802 # pylint: disable=invalid-name
+        """Return a thread whose start keeps `target` for the test to run."""
+        assert daemon
+        return SimpleNamespace(start=lambda: self.started.append(target))
+
+
+@pytest.fixture(autouse=True)
+def threads(monkeypatch):
+    """Keep refreshes off real threads."""
+    fake = Threads()
+    monkeypatch.setattr(service_module, 'threading', fake)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def no_failed_build(monkeypatch):
+    """Start each test with no recent failure for tiles to fail fast on."""
+    monkeypatch.setattr(service_module, '_BUILD_FAILED', {})
+
+
+@pytest.fixture()
+def build_lock():
+    """Give the test the lock on building PIP's province, and free it after if still held."""
+    lock = service_module._BUILDING['pip_consultation_areas']  # pylint: disable=protected-access
+    yield lock
+    if lock.locked():
+        lock.release()
+
+
+@pytest.fixture()
+def clock(monkeypatch):
+    """Stop the service's and the cache's clocks; a test moves them on through `clock.now`."""
+    stopped = SimpleNamespace(now=time.time())
+    reading = SimpleNamespace(time=lambda: stopped.now, monotonic=lambda: stopped.now)
+    monkeypatch.setattr(service_module, 'time', reading)
+    monkeypatch.setattr(cache_module, 'time', reading)
+    return stopped
+
+
+def province_of(*batches):
+    """Patch the province read to give these batches of areas each time it is made, as a generator."""
+    return patch(BATCHES, side_effect=lambda *args, **kwargs: (batch for batch in batches))
+
+
+def ageing_province(live_cache, seconds_left):
+    """Build the province through a zoomed-out tile, leave it `seconds_left` to live, and return that tile."""
+    with province_of([an_area()]):
+        tile = LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    live_cache.expiries['live:' + PROVINCE] = seconds_left
+    return tile
 
 
 def live_pip():
@@ -66,7 +134,8 @@ def contact_row(**overrides):
 
 
 @pytest.mark.parametrize('sql', [
-    PipReader.AREAS_IN_BOX, PipReader.CONTACTS, PipReader.SHAPE, PipReader.TOUCHING, PipReader.LAST_UPDATED,
+    PipReader.AREAS_IN_BOX, PipReader.ALL_AREAS, PipReader.CONTACTS, PipReader.SHAPE, PipReader.TOUCHING,
+    PipReader.LAST_UPDATED,
 ])
 def test_no_query_asks_for_a_private_column(sql):
     """Named columns only, so nothing arrives that is not shown."""
@@ -128,13 +197,14 @@ def test_a_live_tile_holds_the_areas_oracle_returned(app, session):
     assert box['xmax'] - box['xmin'] == pytest.approx(bare * (1 + 2 * MVT_BUFFER / MVT_EXTENT), rel=0.002)
 
 
-@pytest.mark.parametrize('tile', [(8, 40, 87), (9, 256, 170)])
+@pytest.mark.parametrize('tile', [(5, 5, 10), (6, 32, 21), (9, 256, 170)])
 def test_a_live_tile_too_far_out_or_away_is_empty_unasked(app, session, tile, live_cache):
-    """Below zoom 9 there is no simplified copy to draw; nor is either worth holding."""
-    with patch(ROWS) as rows:
+    """Zoom 5 is past the style's floor, and London is not BC; nor is either worth holding."""
+    with patch(ROWS) as rows, patch(BATCHES) as batches:
         assert LocalLayerService.tile(live_pip(), *tile) == b''
 
     rows.assert_not_called()
+    batches.assert_not_called()
     assert live_cache.values == {}
 
 
@@ -160,12 +230,338 @@ def test_an_empty_live_tile_is_held_too(app, session):
     rows.assert_called_once()
 
 
-def test_a_slow_read_leaves_the_tile_less_time(app, session, live_cache, monkeypatch):
-    """Its ten minutes count from the BCGW read, not from when it is stored."""
-    stored = time.time() + 5 * 60
-    monkeypatch.setattr(cache_module, 'time', SimpleNamespace(time=lambda: stored))
+def test_low_zooms_are_cut_from_one_read_of_the_province(app, session):
+    """The whole province once, not once per tile, a batch at a time."""
+    with province_of([an_area()]) as batches:
+        tiles = [LocalLayerService.tile(live_pip(), *tile) for tile in LOW_TILES]
 
-    with patch(ROWS, return_value=[an_area()]):
+    assert all(b'Taku River Tlingit First Nation' in tile for tile in tiles)
+    batches.assert_called_once_with(PipReader.ALL_AREAS, LIVE_BATCH_AREAS)
+
+
+def test_the_province_is_held_simplified(app, session):
+    """As the hosted copy was, so a z6 tile does not read every vertex; and no contacts."""
+    circle = db.session.execute(
+        text("SELECT ST_AsText(ST_Buffer(ST_Point(-123, 49), 0.1, 'quad_segs=256'))")
+    ).scalar()
+    with province_of([an_area(circle)]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    (held,), _ = LiveCache.get_rows(PROVINCE)
+    points, west = db.session.execute(
+        text('SELECT ST_NPoints(g), ST_XMin(g) FROM ST_GeomFromWKB(:shape) AS g'), {'shape': held['shape']}
+    ).one()
+    assert points < 1025 / 4
+    # Web mercator metres for -123.1, and its box beside it.
+    assert west == pytest.approx(-13_703_500, rel=1e-3)
+    assert held['xmin'] == pytest.approx(west)
+    assert set(held) == {'shape', 'xmin', 'ymin', 'xmax', 'ymax', *live_pip().properties}
+
+
+def test_each_batch_is_simplified_before_the_next_is_read(app, session):
+    """So the province's full detail is never all in memory."""
+    north = {**an_area('POLYGON((-123 49.2, -123 49.3, -122.9 49.3, -122.9 49.2, -123 49.2))'),
+             'cnsltn_area_guid': 'NORTH'}
+    with province_of([an_area()], [north]), patch.object(
+            LocalLayerService, '_simplify', wraps=LocalLayerService._simplify) as simplify:
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert simplify.call_count == 2
+    rows, _ = LiveCache.get_rows(PROVINCE)
+    assert sorted(row['cnsltn_area_guid'] for row in rows) == sorted([GUID, 'NORTH'])
+
+
+def test_an_area_without_a_shape_is_left_out_of_the_province(app, session):
+    """The warehouse is not checked the way a delivered extract was."""
+    shapeless = {**an_area(), 'cnsltn_area_guid': 'NO_SHAPE', 'shape': None}
+
+    with province_of([an_area(), shapeless]):
+        tile = LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert b'Taku River Tlingit First Nation' in tile
+    (held,), _ = LiveCache.get_rows(PROVINCE)
+    assert held['cnsltn_area_guid'] == GUID
+
+
+def test_a_failed_province_read_is_unavailable_and_holds_nothing(app, session, live_cache, build_lock):
+    """Part of the province would draw as if the rest had no areas."""
+    def failing(*args, **kwargs):
+        yield [an_area()]
+        raise ServiceUnavailableError('The BC Geographic Warehouse did not answer.')
+
+    with patch(BATCHES, side_effect=failing), pytest.raises(ServiceUnavailableError):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert live_cache.values == {}
+    assert not build_lock.locked()
+
+
+def test_a_province_built_while_waiting_is_not_built_again(app, session):
+    """Six cold tiles at once make one read, not six."""
+    with province_of([an_area()]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    held = LiveCache.get_rows(PROVINCE)
+
+    with patch.object(LiveCache, 'get_rows', side_effect=[None, held]), province_of([an_area()]) as batches:
+        assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+
+    batches.assert_not_called()
+
+
+def test_after_a_failed_build_tiles_answer_503_unasked_until_the_retry(app, session, clock):
+    """Rather than each wait out an unreachable BCGW behind the one before."""
+    with patch(BATCHES, side_effect=ServiceUnavailableError('down')) as batches:
+        for tile in LOW_TILES:
+            with pytest.raises(ServiceUnavailableError):
+                LocalLayerService.tile(live_pip(), *tile)
+    batches.assert_called_once()
+
+    clock.now += LIVE_RETRY_SECONDS
+    with province_of([an_area()]) as batches:
+        assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    batches.assert_called_once()
+
+
+def test_a_tile_that_waited_on_a_failed_build_does_not_try_again(app, session, monkeypatch):
+    """The failure is shared with every tile queued behind it."""
+    class FailedWhileWaiting:
+        """A lock acquired just after another thread's build failed."""
+
+        def acquire(self, timeout):
+            """Record the other thread's failure, and give the lock."""
+            failed = service_module._BUILD_FAILED  # pylint: disable=protected-access
+            failed['pip_consultation_areas'] = time.monotonic()
+            return bool(timeout)
+
+        def release(self):
+            """Nothing to give back."""
+
+    monkeypatch.setitem(service_module._BUILDING, 'pip_consultation_areas',  # pylint: disable=protected-access
+                        FailedWhileWaiting())
+
+    with patch(BATCHES) as batches, pytest.raises(ServiceUnavailableError):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    batches.assert_not_called()
+
+
+def test_a_tile_waits_on_another_s_build_only_so_long(app, session, monkeypatch, build_lock):
+    """A cap per tile on a BCGW that is slow."""
+    monkeypatch.setattr(service_module, 'LIVE_BUILD_WAIT_SECONDS', 0.05)
+    build_lock.acquire()
+    started = time.monotonic()
+
+    with patch(BATCHES) as batches, pytest.raises(ServiceUnavailableError):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert time.monotonic() - started < 1
+    batches.assert_not_called()
+
+
+def test_a_tile_that_gives_up_waiting_takes_a_province_that_just_landed(app, session, monkeypatch, build_lock):
+    """Rather than answer 503 with a copy now held."""
+    monkeypatch.setattr(service_module, 'LIVE_BUILD_WAIT_SECONDS', 0.05)
+    with province_of([an_area()]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    held = LiveCache.get_rows(PROVINCE)
+    build_lock.acquire()
+
+    with patch.object(LiveCache, 'get_rows', side_effect=[None, held]), patch(BATCHES) as batches:
+        assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+
+    batches.assert_not_called()
+
+
+def test_without_redis_a_low_tile_does_not_queue_for_a_build(app, session, monkeypatch, build_lock):
+    """A hung Redis would otherwise time out once per queued tile, in turn."""
+    monkeypatch.setattr(LiveCache, '_client', FakeRedis(down=True))
+    build_lock.acquire()
+    started = time.monotonic()
+
+    with patch(BATCHES) as batches, pytest.raises(ServiceUnavailableError):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert time.monotonic() - started < 1
+    batches.assert_not_called()
+
+
+def test_a_province_redis_will_not_hold_is_not_built_again_by_each_tile(app, session, live_cache, monkeypatch):
+    """The tile that built it is drawn; the rest answer 503 until the retry, not read BCGW in turn."""
+    def refuse(*args, **kwargs):
+        raise redis.ResponseError("OOM command not allowed when used memory > 'maxmemory'.")
+
+    monkeypatch.setattr(live_cache, 'set', refuse)
+    with province_of([an_area()]) as batches:
+        assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+        with pytest.raises(ServiceUnavailableError):
+            LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+
+    batches.assert_called_once()
+
+
+def test_the_province_s_ten_minutes_count_from_before_its_read(app, session, live_cache, clock):
+    """A slow build leaves it less time, never more than BCGW agreed to."""
+    def slow(*args, **kwargs):
+        yield [an_area()]
+        clock.now += 5 * 60
+
+    with patch(BATCHES, side_effect=slow):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert live_cache.expiries['live:' + PROVINCE] == pytest.approx(LIVE_CACHE_SECONDS - 5 * 60, abs=2)
+
+
+def test_an_area_smaller_than_the_simplification_is_kept(app, session):
+    """About 40 by 55 m, under the 150 m tolerance: kept as a dot, not lost."""
+    tiny = 'POLYGON((-123 49, -123 49.0005, -122.9995 49.0005, -122.9995 49, -123 49))'
+    with province_of([an_area(tiny)]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    (held,), _ = LiveCache.get_rows(PROVINCE)
+    assert held['cnsltn_area_guid'] == GUID
+
+
+def test_a_tile_s_box_takes_in_the_buffer_it_is_drawn_with():
+    """So an area just past a seam is still sent."""
+    pad = WEB_MERCATOR_HALF * MVT_BUFFER / MVT_EXTENT
+    assert _tile_box(1, 0, 0) == pytest.approx((-WEB_MERCATOR_HALF - pad, -pad, pad, WEB_MERCATOR_HALF + pad))
+
+
+def test_a_low_tile_is_sent_only_the_areas_it_meets(app, session):
+    """Not the whole province for every tile."""
+    far = {**an_area(FAR_SQUARE), 'cnsltn_area_guid': 'FAR'}
+    with province_of([an_area(), far]), patch.object(
+            LocalLayerService, '_encode', wraps=LocalLayerService._encode) as encode:
+        tile = LocalLayerService.tile(live_pip(), *LOW_TILES[2])
+
+    assert b'Taku River Tlingit First Nation' in tile
+    assert encode.call_args.args[3]['cnsltn_area_guid'] == [GUID]
+
+
+def test_a_low_tile_lives_no_longer_than_the_province_it_was_cut_from(app, session, live_cache):
+    """Nine minutes into the province's ten, its tiles get one."""
+    with province_of([an_area()]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    rows, read = LiveCache.get_rows(PROVINCE)
+    LiveCache.put_rows(PROVINCE, rows, read - 9 * 60)
+
+    LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+
+    assert live_cache.expiries['live:tile/pip_consultation_areas/7/20/43'] == pytest.approx(60, abs=2)
+
+
+def test_a_province_read_ten_minutes_ago_is_not_held(app, session, live_cache):
+    """Nothing is held past BCGW's limit, even for a second."""
+    LiveCache.put_rows(PROVINCE, [], time.time() - LIVE_CACHE_SECONDS)
+
+    assert live_cache.values == {}
+
+
+def test_an_ageing_province_is_rebuilt_in_the_background_while_still_served(
+        app, session, live_cache, threads, build_lock):
+    """Checked on a held tile too, since a view that stays put asks for nothing new."""
+    first = ageing_province(live_cache, LIVE_REFRESH_AHEAD_SECONDS)
+
+    with province_of([{**an_area(), 'cnsltn_area_name': 'Renamed'}]) as batches:
+        assert LocalLayerService.tile(live_pip(), *LOW_TILES[0]) == first
+        batches.assert_not_called()
+        refresh, = threads.started
+        refresh()
+
+    batches.assert_called_once()
+    (held,), _ = LiveCache.get_rows(PROVINCE)
+    assert held['cnsltn_area_name'] == 'Renamed'
+    assert not build_lock.locked()
+
+
+def test_a_province_with_time_left_is_not_rebuilt(app, session, live_cache, threads):
+    """Nor read again before the refresh is due."""
+    ageing_province(live_cache, LIVE_REFRESH_AHEAD_SECONDS + 1)
+
+    with province_of([an_area()]) as batches:
+        LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+
+    batches.assert_not_called()
+    assert not threads.started
+
+
+def test_no_refresh_is_started_while_a_build_runs(app, session, live_cache, threads, build_lock):
+    """A build already running is enough."""
+    first = ageing_province(live_cache, 60)
+    build_lock.acquire()
+
+    assert LocalLayerService.tile(live_pip(), *LOW_TILES[0]) == first
+    assert not threads.started
+
+
+def test_a_refresh_that_starts_while_a_build_runs_leaves_it_be(app, session, live_cache, threads, build_lock):
+    """It neither reads BCGW again nor frees the other build's lock."""
+    ageing_province(live_cache, 60)
+    LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    refresh, = threads.started
+    build_lock.acquire()
+
+    with province_of([an_area()]) as batches:
+        refresh()
+
+    batches.assert_not_called()
+    assert build_lock.locked()
+
+
+def test_a_province_is_rebuilt_once_however_many_refreshes_start(app, session, live_cache, threads):
+    """The first rebuilds it; the rest find it fresh."""
+    ageing_province(live_cache, 60)
+    for tile in LOW_TILES:
+        LocalLayerService.tile(live_pip(), *tile)
+
+    with province_of([an_area()]) as batches:
+        for refresh in threads.started:
+            refresh()
+
+    assert len(threads.started) == len(LOW_TILES)
+    batches.assert_called_once()
+
+
+def test_a_failed_refresh_keeps_the_province_and_frees_the_lock(
+        app, session, live_cache, threads, build_lock, caplog, monkeypatch):
+    """A later zoomed-out tile tries again."""
+    # Alembic's fileConfig disables existing loggers once a test has run migrations.
+    monkeypatch.setattr(app.logger, 'disabled', False)
+    ageing_province(live_cache, 60)
+    LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    with patch(BATCHES, side_effect=ServiceUnavailableError('The BC Geographic Warehouse did not answer.')):
+        threads.started[0]()
+
+    assert LiveCache.get_rows(PROVINCE) is not None
+    assert not build_lock.locked()
+    assert 'Could not refresh the simplified pip_consultation_areas: ServiceUnavailableError' in caplog.text
+    # Not straight away, though.
+    LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    assert len(threads.started) == 1
+
+
+def test_a_refresh_that_cannot_start_still_serves_the_tile(app, session, live_cache, threads, caplog, monkeypatch):
+    """And says so."""
+    monkeypatch.setattr(app.logger, 'disabled', False)
+    first = ageing_province(live_cache, 60)
+
+    def refuse():
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threads, 'Thread', lambda target, daemon: SimpleNamespace(start=refuse))
+
+    assert LocalLayerService.tile(live_pip(), *LOW_TILES[0]) == first
+    assert 'Could not refresh the simplified pip_consultation_areas: RuntimeError' in caplog.text
+
+
+def test_a_slow_read_leaves_the_tile_less_time(app, session, live_cache, clock):
+    """Its ten minutes count from the BCGW read, not from when it is stored."""
+    def slow(*args, **kwargs):
+        clock.now += 5 * 60
+        return [an_area()]
+
+    with patch(ROWS, side_effect=slow):
         LocalLayerService.tile(live_pip(), *TILE)
 
     expiry, = live_cache.expiries.values()
@@ -198,6 +594,16 @@ def test_without_redis_a_tile_is_read_live(app, session, monkeypatch):
 
     with patch(ROWS, return_value=[an_area()]):
         assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *TILE)
+
+
+def test_without_redis_low_zooms_are_unavailable_unasked(app, session, monkeypatch):
+    """Else every zoomed-out tile would read the whole province again."""
+    monkeypatch.setattr(LiveCache, '_client', FakeRedis(down=True))
+
+    with patch(BATCHES) as batches, pytest.raises(ServiceUnavailableError):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    batches.assert_not_called()
 
 
 def test_a_live_tile_is_not_stored_by_the_browser(app, client, jwt, session):
@@ -272,17 +678,18 @@ def test_a_live_search_of_nothing_is_not_sent(app, session):
     rows.assert_not_called()
 
 
-def test_a_live_layer_is_floored_at_zoom_nine(app, session):
-    """Which is what makes the panel say to zoom in."""
+@pytest.mark.parametrize('style_zoom, drawn_from', [(6, 6), (3, 6), (10, 10)])
+def test_a_live_layer_is_drawn_from_its_style_s_zoom_down_to_six(app, session, style_zoom, drawn_from):
+    """Zoom 6, as the hosted copy was; below it a tile is empty, which the panel says to zoom in for."""
     db.session.execute(
         text("""
             INSERT INTO cache.local_layer_styles (object_name, source_layer, style, manifest)
-            VALUES (:name, 'pip_consultation_areas', '{"source": {"minZoom": 6}, "layers": []}', '{}')
+            VALUES (:name, 'pip_consultation_areas', :style, '{}')
         """),
-        {'name': PIP_OBJECT_NAME},
+        {'name': PIP_OBJECT_NAME, 'style': f'{{"source": {{"minZoom": {style_zoom}}}, "layers": []}}'},
     )
 
-    assert LocalLayerService.style(PIP_OBJECT_NAME)['source']['min_zoom'] == 9
+    assert LocalLayerService.style(PIP_OBJECT_NAME)['source']['min_zoom'] == drawn_from
 
 
 def test_a_live_layer_is_dated_by_the_warehouse(app, client, jwt, session):

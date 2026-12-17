@@ -23,6 +23,18 @@ class FakeRedis:
         self.expiries[key] = ex
         return True
 
+    def ttl(self, key):
+        """Return the expiry `key` was set with, -1 if none, or -2 if it is not held."""
+        self._answer()
+        if key not in self.values:
+            return -2
+        return -1 if self.expiries[key] is None else self.expiries[key]
+
+    def ping(self):
+        """Answer, unless down."""
+        self._answer()
+        return True
+
     def _answer(self):
         if self.down:
             raise redis.ConnectionError('Error 111 connecting to map-redis:6379. Connection refused.')
