@@ -372,8 +372,8 @@ LIVE_OUTLINE_SIMPLIFY_METRES = 10
 # Degrees around BC_EXTENT beyond which a live tile is empty without asking.
 LIVE_EXTENT_MARGIN_DEGREES = 5
 
-# How long Redis may hold a live layer's tiles: the most BCGW agreed to, 2026-12-17.
-# The browser holds none, so this is the whole of it.
+# How long a live layer's tiles may be held in Redis, and its simplified province in Redis or map-api's
+# memory, from the BCGW read: the most BCGW agreed to, 2026-12-17. The browser holds none.
 LIVE_CACHE_SECONDS = 10 * 60
 
 # How long one Redis call may take before the cache is skipped.

@@ -116,6 +116,9 @@ def ageing_province(live_cache, seconds_left):
     with province_of([an_area()]):
         tile = LocalLayerService.tile(live_pip(), *LOW_TILES[0])
     live_cache.expiries['live:' + PROVINCE] = seconds_left
+    areas, _ = service_module._PROVINCES['pip_consultation_areas']  # pylint: disable=protected-access
+    service_module._PROVINCES['pip_consultation_areas'] = (  # pylint: disable=protected-access
+        areas, time.time() - (LIVE_CACHE_SECONDS - seconds_left))
     return tile
 
 
@@ -501,6 +504,16 @@ def test_a_province_with_no_timer_to_drop_it_is_not_kept(app, session, threads, 
     assert not provinces
 
 
+def test_a_province_whose_timer_fires_at_once_is_not_kept(app, threads, provinces, monkeypatch):
+    """As one already at its ten minutes when held."""
+    monkeypatch.setattr(threads, 'Timer', lambda interval, function, args: SimpleNamespace(
+        daemon=False, start=lambda: function(*args)))
+
+    service_module._hold(live_pip(), ([], time.time() - LIVE_CACHE_SECONDS))  # pylint: disable=protected-access
+
+    assert not provinces
+
+
 def test_a_province_redis_will_not_hold_is_served_from_memory(app, session, live_cache, monkeypatch):
     """Every tile is drawn from the one build, not each a read of BCGW in turn."""
     def refuse(*args, **kwargs):
@@ -622,6 +635,62 @@ def test_a_refresh_that_starts_while_a_build_runs_leaves_it_be(app, session, liv
 
     batches.assert_not_called()
     assert build_lock.locked()
+
+
+def test_a_fresh_province_in_memory_is_not_checked_in_redis(app, session, live_cache):
+    """Its age is known here."""
+    with province_of([an_area()]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    with patch.object(LiveCache, 'seconds_left') as seconds_left:
+        LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+
+    seconds_left.assert_not_called()
+
+
+def test_an_ageing_province_is_not_rebuilt_while_redis_holds_a_newer_one(app, session, live_cache, threads):
+    """As another pod's refresh would leave it."""
+    ageing_province(live_cache, 60)
+    live_cache.expiries['live:' + PROVINCE] = LIVE_CACHE_SECONDS - 60
+
+    LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+
+    assert not threads.started
+
+
+def test_a_refreshed_province_redis_will_not_hold_is_not_rebuilt_again(
+        app, session, live_cache, threads, monkeypatch):
+    """Redis's old copy still looks due, but the one in memory is new."""
+    ageing_province(live_cache, 60)
+
+    def refuse(*args, **kwargs):
+        raise redis.TimeoutError('Timeout writing to socket')
+
+    monkeypatch.setattr(live_cache, 'set', refuse)
+    with province_of([an_area()]) as batches:
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+        threads.started[0]()
+        for tile in LOW_TILES[1:]:
+            LocalLayerService.tile(live_pip(), *tile)
+
+    assert len(threads.started) == 1
+    batches.assert_called_once()
+
+
+def test_without_redis_an_ageing_province_is_refreshed_in_memory(app, session, monkeypatch, threads, provinces, clock):
+    """Memory's copy is the only one, so its age decides."""
+    monkeypatch.setattr(LiveCache, '_client', FakeRedis(down=True))
+    with province_of([an_area()]):
+        LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    clock.now += LIVE_CACHE_SECONDS - 60
+
+    with province_of([an_area()]) as batches:
+        LocalLayerService.tile(live_pip(), *LOW_TILES[1])
+        refresh, = threads.started
+        refresh()
+
+    batches.assert_called_once()
+    assert provinces['pip_consultation_areas'][1] == clock.now
 
 
 def test_a_province_is_rebuilt_once_however_many_refreshes_start(app, session, live_cache, threads):

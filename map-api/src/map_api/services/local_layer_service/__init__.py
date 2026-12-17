@@ -229,14 +229,15 @@ def _from_redis(layer: LocalLayer) -> Optional[tuple]:
 def _hold(layer: LocalLayer, held: tuple) -> None:
     """Keep a province in memory until LIVE_CACHE_SECONDS after its read, as BCGW agreed to."""
     name, read = layer.mvt_layer, held[1]
+    # Before the timer, which fires at once on a copy already that old.
+    _PROVINCES[name] = held
     timer = threading.Timer(read + LIVE_CACHE_SECONDS - time.time(), _forget, (name, read))
     timer.daemon = True
     try:
         timer.start()
     except RuntimeError:
         # Not kept with nothing to drop it on time.
-        return
-    _PROVINCES[name] = held
+        _forget(name, read)
 
 
 def _forget(name: str, read: float) -> None:
@@ -247,9 +248,18 @@ def _forget(name: str, read: float) -> None:
 
 
 def _refresh_due(layer: LocalLayer) -> bool:
-    """Whether the province is near the end of its life, with no build failed lately."""
+    """Whether the newest province, in memory or Redis, is near the end of its life, with no build failed lately."""
+    if _just_failed(layer):
+        return False
+    held = _in_memory(layer)
+    if held is not None and LIVE_CACHE_SECONDS - (time.time() - held[1]) > LIVE_REFRESH_AHEAD_SECONDS:
+        return False
+    # Redis may hold a newer copy, from another pod, or the only one, after a restart.
     left = LiveCache.seconds_left(_province_key(layer))
-    return left is not None and left <= LIVE_REFRESH_AHEAD_SECONDS and not _just_failed(layer)
+    if left is not None:
+        return left <= LIVE_REFRESH_AHEAD_SECONDS
+    # Not in Redis, which may be down or refusing it: memory's copy is all there is.
+    return held is not None
 
 
 def _unnested(layer: LocalLayer, areas: list) -> tuple:
