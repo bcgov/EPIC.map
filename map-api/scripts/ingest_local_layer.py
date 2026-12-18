@@ -14,9 +14,9 @@
 # limitations under the License.
 """Load a hosted layer's extract, and its style, into PostGIS.
 
-EAO exports layers this API cannot reach in the warehouse: the features as a
-GeoPackage, the symbology as a .lyrx beside it, because no interchange format
-carries both. A layer read live from the BCGW, as PIP is, loads only its .lyrx.
+EAO exports layers this API cannot reach in the warehouse as a GeoPackage, and
+their style is ours, built here. A layer read live from the BCGW, as PIP is,
+loads only its custodian's .lyrx.
 
 Runs unattended against a database that already holds a good copy, so it is
 built to refuse rather than overwrite. Staging, checking, replacing and storing
@@ -75,7 +75,7 @@ sys.path.insert(0, str(SCRIPT_DIR.parent / 'src'))
 from map_api.config import get_ingest_config  # noqa: E402,I005
 from map_api.services.local_layer_service import LOCAL_LAYERS, ogr  # noqa: E402,I005
 from map_api.services.local_layer_service.ingest import (  # noqa: E402,I005
-    DEFAULT_MIN_RATIO, CannotRunError, LoadComparison, StyleCoverage, assess)
+    DEFAULT_MIN_RATIO, CannotRunError, LoadComparison, assess)
 from map_api.services.local_layer_service.ingest_spec import INGEST_SPECS  # noqa: E402,I005
 from map_api.services.local_layer_service.eao_categories import (  # noqa: E402,I005
     eao_style,
@@ -113,9 +113,9 @@ def parse_args():
                              'keys the layer spec names, instead of passing '
                              '--source')
     parser.add_argument('--lyrx',
-                        help='the ArcGIS layer file carrying the symbology. '
-                             'Required with --source, and alone for a layer '
-                             'read live; fetched for you with --from-s3')
+                        help='the ArcGIS layer file carrying a live '
+                             "layer's colours; fetched for you with "
+                             '--from-s3')
     parser.add_argument('--gdal', choices=ogr.MODES,
                         default=os.getenv('INGEST_GDAL', 'auto'),
                         help='run ogr2ogr from PATH, from the pinned container, '
@@ -304,12 +304,9 @@ def digest(paths: list, style: str = '') -> str:
     saves the whole transform. Files hash as one, with each name and length
     mixed in, so three shapefiles are unchanged only when all three are.
 
-    Every file the load reads goes in, the .lyrx included: a re-export that
-    changed only the symbology is a change.
-
     `style` is for a layer whose symbology is ours rather than delivered, where
-    no file changes when it does. It is left out of the hash when empty, so a
-    delivered-style layer keeps the digest already stored for it.
+    no file changes when it does. It is left out of the hash when empty, as for
+    a live layer's .lyrx.
     """
     import hashlib  # pylint: disable=import-outside-toplevel
 
@@ -516,20 +513,11 @@ def compare(cursor, spec) -> LoadComparison:
 
     Before anything is written, so both sides are readable at once.
     """
-    # A flattened join carries one geometry per joined row, so it is counted
-    # per key; without folding, one area would count nineteen times.
     identity = spec.identity
-    if identity.fold_duplicates:
-        staged_source = f"""
-            SELECT DISTINCT ON ({identity.key})
-                   {identity.key} AS key, {identity.label} AS name, geom
-            FROM {spec.staging_table}
-        """
-    else:
-        staged_source = f"""
-            SELECT {identity.key} AS key, {identity.label} AS name, geom
-            FROM {spec.staging_table}
-        """
+    staged_source = f"""
+        SELECT {identity.key} AS key, {identity.label} AS name, geom
+        FROM {spec.staging_table}
+    """
 
     cursor.execute(f"""
         SELECT count(DISTINCT key), coalesce(sum(ST_NPoints(geom)), 0)
@@ -585,17 +573,17 @@ def compare(cursor, spec) -> LoadComparison:
 def build_style(spec, lyrx_path) -> tuple:
     """Return the MapLibre style to store, from wherever this layer's comes.
 
-    A spec that owns its style has no file to read, so nothing here can refuse:
-    the style is in the tree and a test covers it.
+    A layer with rows is EAO's, whose style is in the tree, so nothing here can
+    refuse it: a test covers it.
 
-    A .lyrx this cannot translate is a RefusedError: a judgement about a
-    delivered file, so it goes through the refusal path and leaves a history
-    row. Being invoked without one at all stays a CannotRunError.
+    A live layer's .lyrx this cannot translate is a RefusedError: a judgement
+    about a delivered file, so it goes through the refusal path and leaves a
+    history row. Being invoked without one at all stays a CannotRunError.
     """
     mvt_layer = _mvt_layer(spec)
 
-    if spec.owns_style:
-        return _name_source_layers(eao_style(), _mvt_layer(spec)), style_manifest()
+    if not spec.styles_only:
+        return _name_source_layers(eao_style(), mvt_layer), style_manifest()
 
     if lyrx_path is None:
         raise CannotRunError(f'--lyrx is required for {spec.object_name}')
@@ -624,7 +612,7 @@ def build_style(spec, lyrx_path) -> tuple:
 
 
 def owned_style_digest(spec) -> str:
-    """Hash the style a spec builds for itself, or '' where one is delivered.
+    """Hash the style a layer with rows builds for itself.
 
     The delivery is what the digest normally watches, but for EAO the symbology
     comes from eao_categories.py and no delivered byte changes when a colour or
@@ -637,11 +625,8 @@ def owned_style_digest(spec) -> str:
     """
     import hashlib  # pylint: disable=import-outside-toplevel
 
-    if not spec.owns_style:
-        return ''
-
-    # build_style cannot refuse for a spec that owns its style, so no .lyrx and
-    # no error path: it is the same call the load makes further down.
+    # build_style cannot refuse for a layer with rows, so no .lyrx and no
+    # error path: it is the same call the load makes further down.
     built = json.dumps(build_style(spec, None), sort_keys=True)
     return hashlib.sha256(built.encode('utf-8')).hexdigest()
 
@@ -666,24 +651,6 @@ def _mvt_layer(spec) -> str:
     from map_api.services.local_layer_service import LOCAL_LAYERS  # pylint: disable=import-outside-toplevel
 
     return LOCAL_LAYERS[spec.object_name].mvt_layer
-
-
-def check_style_against(cursor, spec, manifest: dict) -> StyleCoverage:
-    """Measure which staged values the style covers, and which it does not.
-
-    A style of ours covers its own categories by construction: the same module
-    derives the stored value and matches on it, so there is nothing to measure.
-    """
-    if spec.owns_style:
-        return StyleCoverage(matched=staged_rows(cursor, spec))
-
-    column = spec.style_coverage_column
-    cursor.execute(f'SELECT DISTINCT {column} FROM {spec.staging_table}')
-    names = {row[0] for row in cursor.fetchall()}
-    classes = set(manifest['classes'])
-    return StyleCoverage(
-        unmatched=sorted(names - classes), matched=len(classes & names),
-    )
 
 
 def write_style(cursor, spec, style: dict, manifest: dict):
@@ -958,7 +925,7 @@ def local_sources(args, spec) -> tuple:
 
 @contextmanager
 def delivery(args, spec):
-    """Yield the extract and its .lyrx, however they were come by.
+    """Yield the extract, or a live layer's .lyrx, however they were come by.
 
     A download owns a temporary directory for the life of the load. tempfile
     honours TMPDIR, which the CronJob points at its emptyDir. Cleared even on
@@ -1032,18 +999,10 @@ def load(args, spec, sources: list, lyrx_path, connection, target) -> int:
     if spec.styles_only:
         return load_style(args, spec, lyrx_path, connection)
 
-    # Checked before anything is read, so being invoked without a .lyrx is a
-    # usage error whether or not the delivery turns out to be unchanged.
-    if lyrx_path is None and not spec.owns_style:
-        raise CannotRunError(f'--lyrx is required for {spec.object_name}')
-
     source_names = ', '.join(path.name for path in sources)
-    # The .lyrx hashes with the extract: a delivery whose symbology changed is a
-    # delivery that changed. For a layer whose style is ours, the style itself
-    # hashes in for the same reason - nothing in the delivery moves when it
-    # changes. See digest().
-    source_digest = digest([*sources] + ([lyrx_path] if lyrx_path else []),
-                           owned_style_digest(spec))
+    # The style is ours, so it hashes in with the extract: nothing in the
+    # delivery moves when it changes. See digest().
+    source_digest = digest(sources, owned_style_digest(spec))
     # Recorded on skips too, so older loads get a date on the next run.
     updated = source_updated(spec, sources)
     if updated:
@@ -1068,24 +1027,14 @@ def load(args, spec, sources: list, lyrx_path, connection, target) -> int:
         print(f'  {source_names} is unchanged, but {spec.target_table} is '
               f'empty; loading it again.')
 
-    # After the digest check, so a bad .lyrx is reported on the runs where it
-    # would change what is drawn, not every morning.
-    print('Building the style ...' if spec.owns_style
-          else f'Translating {lyrx_path.name} ...')
-    reasons = []
-    try:
-        style, manifest = build_style(spec, lyrx_path)
-    except RefusedError as refusal:
-        reasons += refusal.reasons
+    print('Building the style ...')
+    style, manifest = build_style(spec, None)
 
-    # Both checked first, so one refusal names every bad file.
     print(f'Checking {source_names} against the selects ...')
     try:
         check_readable(spec, sources)
     except RefusedError as refusal:
-        reasons += refusal.reasons
-    if reasons:
-        return refuse(connection, spec, RefusedError(reasons), source_names, source_digest)
+        return refuse(connection, spec, refusal, source_names, source_digest)
 
     staging = ', '.join(
         f'{path.name}:{source.name}'
@@ -1105,9 +1054,8 @@ def load(args, spec, sources: list, lyrx_path, connection, target) -> int:
 
             rows = staged_rows(cursor, spec)
             comparison = compare(cursor, spec)
-            coverage = check_style_against(cursor, spec, manifest)
             assessment = assess(
-                comparison, coverage, noun=spec.noun,
+                comparison, noun=spec.noun,
                 min_ratio=args.min_ratio, allow_shrink=args.allow_shrink,
             )
             report(spec, comparison, assessment, args.dry_run)
@@ -1151,7 +1099,6 @@ def load(args, spec, sources: list, lyrx_path, connection, target) -> int:
     record(connection, spec, 'loaded', source_names, source_digest, comparison,
            rows, {
                'warnings': assessment.warnings,
-               'unmatchedNames': coverage.unmatched,
                'allowShrink': args.allow_shrink,
            }, source_updated_date=updated)
 
@@ -1226,6 +1173,8 @@ def usage_problem(args, spec) -> Optional[str]:
     if not args.from_s3 and not args.source and not spec.styles_only:
         return ('pass --source for files that are already here, or --from-s3 to '
                 'fetch the delivery')
+    if args.lyrx and not spec.styles_only:
+        return f'{spec.object_name} builds its own style, so it takes no --lyrx'
     if args.from_s3 and args.lyrx:
         # Refused rather than ignored. The fetched .lyrx would win, and a load
         # that silently used a different symbology from the one named on the

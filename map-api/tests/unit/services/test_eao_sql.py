@@ -67,7 +67,6 @@ def test_the_transform_carries_the_generated_category_case_for_the_rest():
 def test_the_transform_folds_nothing():
     """One delivered row is one feature; the GlobalID distinguishes all 953."""
     assert 'DISTINCT ON' not in _sql('transform.sql')
-    assert INGEST_SPECS['eao'].identity.fold_duplicates is False
 
 
 def test_the_transform_replaces_rather_than_appends():

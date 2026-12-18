@@ -67,8 +67,8 @@ class S3Source:
     # a file that holds them all - a three-layer GeoPackage against three
     # shapefiles.
     sources: Tuple[str, ...]
-    # The .lyrx beside them, carrying the symbology. None for a layer whose
-    # style is ours, which EAO delivers as geometry only.
+    # A live layer's .lyrx, carrying its colours. None for a layer with rows,
+    # whose style is ours.
     lyrx: Optional[str] = None
 
 
@@ -76,16 +76,13 @@ class S3Source:
 class RowIdentity:
     """How the ingest tells one staged feature from another.
 
-    All three answer "what is a row of this layer", so they travel together.
+    Both answer "what is a row of this layer", so they travel together.
     """
 
     # The staged column identifying a feature. compare() counts by it.
     key: str
     # What changes are listed by, a name being what a reader recognises.
     label: str
-    # Whether the rows are a flattened join carrying one geometry many times,
-    # as the consultation areas are: 415 rows for 298 areas.
-    fold_duplicates: bool
 
 
 @dataclass(frozen=True)
@@ -110,17 +107,9 @@ class IngestSpec:  # pylint: disable=too-many-instance-attributes
     identity: Optional[RowIdentity] = None
     # What a row of this layer is, for the sentences the guard writes.
     noun: str = ''
-    # The staged column whose distinct values the .lyrx's classes are checked
-    # against. None where the style is ours: there is no delivered file that
-    # could key on the wrong field.
-    style_coverage_column: Optional[str] = None
     # None for a layer only ever loaded from local files: --from-s3 refuses
     # such a spec rather than guessing a key.
     s3: Optional[S3Source] = None
-    # True where we own the symbology rather than translating a delivered
-    # .lyrx. The style is then built from a definition in this tree, so the
-    # ingest neither asks for the file nor checks its coverage.
-    owns_style: bool = False
     # True to record what each load changed about each feature, in
     # app.local_layer_feature_history. Needs a key that is the same feature's
     # from one delivery to the next, which is what makes it per-spec rather
@@ -129,7 +118,10 @@ class IngestSpec:  # pylint: disable=too-many-instance-attributes
 
     @property
     def styles_only(self) -> bool:
-        """Whether only the style is loaded, the rows being read live from the BCGW."""
+        """Whether only a delivered .lyrx is loaded, the rows being read live from the BCGW.
+
+        A layer with rows has a style of ours instead.
+        """
         return not self.sources
 
     @property
@@ -195,14 +187,8 @@ EAO_PROJECT_DATA = IngestSpec(
         # (72 polygons share 'Historical Trail'), and the change report is
         # read by a person.
         label="project_name || ' - ' || label",
-        # One staged row is one feature: the GlobalID distinguishes even the
-        # 127 polygons that are otherwise byte-identical to another.
-        fold_duplicates=False,
     ),
     noun='project features',
-    # No .lyrx: EAO delivers geometry and the symbology is ours, built from
-    # eao_categories.eao_style().
-    owns_style=True,
     # Footprints arrive over years and are corrected in place, so what a
     # delivery changed is worth keeping. EAO's GlobalID is what makes it
     # possible to say which feature changed.
@@ -258,25 +244,14 @@ def _check_s3(name: str, spec: IngestSpec):
 
 
 def _check_style(name: str, spec: IngestSpec):
-    """Fail at import on a spec that is ambiguous about where its style comes from."""
-    if spec.owns_style:
-        if spec.style_coverage_column is not None:
-            raise RuntimeError(
-                f'ingest spec {name!r} owns its style but names a coverage '
-                f'column; there is no delivered style to check'
-            )
-        if spec.s3 is not None and spec.s3.lyrx is not None:
-            raise RuntimeError(
-                f'ingest spec {name!r} owns its style but names an S3 .lyrx key'
-            )
+    """Fail at import on a .lyrx a layer with rows would ignore, or a live layer's missing one."""
+    if spec.s3 is None:
         return
-
-    if spec.style_coverage_column is None and not spec.styles_only:
+    if not spec.styles_only and spec.s3.lyrx is not None:
         raise RuntimeError(
-            f'ingest spec {name!r} translates a delivered .lyrx but names no '
-            f'coverage column, so a style keying on the wrong field would load'
+            f'ingest spec {name!r} builds its own style but names an S3 .lyrx key'
         )
-    if spec.s3 is not None and spec.s3.lyrx is None:
+    if spec.styles_only and spec.s3.lyrx is None:
         raise RuntimeError(
             f'ingest spec {name!r} fetches from S3 and needs a .lyrx, but '
             f'names no key for one'
@@ -297,10 +272,9 @@ def _check_rows(name: str, spec: IngestSpec):
         raise RuntimeError(
             f'ingest spec {name!r} names rows for {spec.object_name}, which is read live from the BCGW'
         )
-    if spec.owns_style or spec.track_history:
+    if spec.track_history:
         raise RuntimeError(
-            f'ingest spec {name!r} loads only a delivered .lyrx, so it can neither own its style '
-            f'nor track history'
+            f'ingest spec {name!r} loads only a delivered .lyrx, so it cannot track history'
         )
 
 
