@@ -28,7 +28,7 @@ import pytest
 
 from map_api.services.local_layer_service import LOCAL_LAYERS, ogr
 from map_api.services.local_layer_service.ingest_spec import (
-    EAO_PROJECT_DATA, INGEST_SPECS, PIP_CONSULTATION_AREAS, _check_rows)
+    EAO_PROJECT_DATA, INGEST_SPECS, PIP_CONSULTATION_AREAS, _check_rows, _check_style)
 
 
 # The specs that stage rows into a table here. A live layer's loads only its .lyrx.
@@ -91,23 +91,6 @@ def test_every_source_layer_is_named_in_its_select(name):
         assert source.name in select
 
 
-@pytest.mark.parametrize('name', ROW_SPECS)
-def test_the_style_coverage_column_is_a_staged_column(name):
-    """The guard matches the .lyrx's classes against this column's values.
-
-    Naming a column the staging table does not have would make the coverage
-    check find nothing and refuse every load of the layer - which reads as a
-    bad delivery rather than as a bad spec.
-    """
-    spec = INGEST_SPECS[name]
-    if spec.owns_style:
-        pytest.skip(f'{name} owns its style, so there is no coverage to check')
-    column = spec.style_coverage_column
-    select = (SQL_ROOT / spec.sql_dir / spec.sources[0].select).read_text(
-        encoding='utf-8')
-    assert column.upper() in select.upper()
-
-
 def test_a_live_layer_loads_only_its_lyrx():
     """PIP is read from the BCGW, so its delivery is the custodian's colours alone."""
     assert PIP_CONSULTATION_AREAS.styles_only
@@ -118,7 +101,7 @@ def test_a_live_layer_loads_only_its_lyrx():
 
 @pytest.mark.parametrize('spec, message', [
     (replace(PIP_CONSULTATION_AREAS, sources=EAO_PROJECT_DATA.sources), 'read live'),
-    (replace(PIP_CONSULTATION_AREAS, track_history=True), 'neither own'),
+    (replace(PIP_CONSULTATION_AREAS, track_history=True), 'cannot track history'),
     (replace(EAO_PROJECT_DATA, sources=()), 'needs sources'),
     (replace(EAO_PROJECT_DATA, sql_dir=None), 'needs sources'),
 ])
@@ -126,6 +109,18 @@ def test_rows_must_match_how_the_layer_is_served(spec, message):
     """Rows staged for a live layer fill nothing; a hosted layer without them stays empty."""
     with pytest.raises(RuntimeError, match=message):
         _check_rows('test', spec)
+
+
+@pytest.mark.parametrize('spec, message', [
+    (replace(EAO_PROJECT_DATA, s3=replace(EAO_PROJECT_DATA.s3, lyrx='gis_db/EAO.lyrx')),
+     'builds its own style'),
+    (replace(PIP_CONSULTATION_AREAS, s3=replace(PIP_CONSULTATION_AREAS.s3, lyrx=None)),
+     'needs a .lyrx'),
+])
+def test_only_a_live_layer_is_delivered_a_lyrx(spec, message):
+    """A layer with rows would ignore one; a live layer has no style without it."""
+    with pytest.raises(RuntimeError, match=message):
+        _check_style('test', spec)
 
 
 # Where the scheduled ingest fetches from. These four are enforced at import by
@@ -167,8 +162,8 @@ def test_s3_names_a_lyrx_key(name):
     spec = INGEST_SPECS[name]
     if spec.s3 is None:
         pytest.skip(f'{name} is loaded from files only')
-    if spec.owns_style:
-        pytest.skip(f'{name} owns its style, so no .lyrx is delivered')
+    if not spec.styles_only:
+        pytest.skip(f'{name} builds its own style, so no .lyrx is delivered')
     assert spec.s3.lyrx
 
 

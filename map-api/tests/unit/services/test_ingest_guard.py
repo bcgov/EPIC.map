@@ -19,15 +19,7 @@ re-export that came out short or malformed replacing one that did not, which is
 a failure nobody would notice until somebody opened the map.
 """
 
-from map_api.services.local_layer_service.ingest import DEFAULT_MIN_RATIO, LoadComparison, StyleCoverage, assess
-
-
-FULL_CLASSES = 298
-
-
-def covered(unmatched=None, matched=FULL_CLASSES) -> StyleCoverage:
-    """Build a style that draws everything, unless told otherwise."""
-    return StyleCoverage(unmatched=unmatched or [], matched=matched)
+from map_api.services.local_layer_service.ingest import DEFAULT_MIN_RATIO, LoadComparison, assess
 
 
 def comparison(staged_areas=298, existing_areas=298,
@@ -45,7 +37,7 @@ def comparison(staged_areas=298, existing_areas=298,
 
 def test_a_steady_refresh_is_allowed():
     """The same extract loaded again changes nothing and is fine."""
-    assessment = assess(comparison(), covered())
+    assessment = assess(comparison())
 
     assert assessment.ok
     assert assessment.refusals == []
@@ -56,7 +48,6 @@ def test_a_first_load_is_allowed_whatever_its_size():
     assessment = assess(
         comparison(staged_areas=3, existing_areas=0,
                    staged_vertices=90, existing_vertices=0),
-        covered(matched=3),
     )
 
     assert assessment.ok
@@ -65,7 +56,7 @@ def test_a_first_load_is_allowed_whatever_its_size():
 def test_an_extract_that_lost_most_of_its_areas_is_refused():
     """The failure this exists for: a truncated re-export replacing a good one."""
     assessment = assess(
-        comparison(staged_areas=52, staged_vertices=239_500), covered(matched=52),
+        comparison(staged_areas=52, staged_vertices=239_500),
         noun='consultation areas',
     )
 
@@ -76,7 +67,7 @@ def test_an_extract_that_lost_most_of_its_areas_is_refused():
 def test_the_refusal_is_phrased_in_the_layers_own_noun():
     """One guard serves every layer, so its sentences cannot name only one."""
     assessment = assess(
-        comparison(staged_areas=52, staged_vertices=239_500), covered(matched=52),
+        comparison(staged_areas=52, staged_vertices=239_500),
         noun='components',
     )
 
@@ -88,7 +79,7 @@ def test_the_refusal_is_phrased_in_the_layers_own_noun():
 def test_losing_a_handful_of_areas_is_allowed():
     """The warehouse retires an area now and then; that is not a fault."""
     assessment = assess(
-        comparison(staged_areas=295, staged_vertices=1_520_000), covered(matched=295),
+        comparison(staged_areas=295, staged_vertices=1_520_000),
     )
 
     assert assessment.ok
@@ -98,7 +89,6 @@ def test_growing_is_always_allowed():
     """New projects are the reason the extract is refreshed at all."""
     assessment = assess(
         comparison(staged_areas=340, staged_vertices=1_800_000),
-        covered(),
     )
 
     assert assessment.ok
@@ -107,7 +97,7 @@ def test_growing_is_always_allowed():
 def test_allow_shrink_turns_the_refusal_into_a_warning():
     """A real reduction is loadable, but somebody has to say so."""
     assessment = assess(
-        comparison(staged_areas=52, staged_vertices=239_500), covered(matched=52),
+        comparison(staged_areas=52, staged_vertices=239_500),
         allow_shrink=True,
     )
 
@@ -122,7 +112,7 @@ def test_geometry_can_collapse_without_the_area_count_moving():
     province of coarse outlines that still looked deliberate.
     """
     assessment = assess(
-        comparison(staged_vertices=90_000), covered(),
+        comparison(staged_vertices=90_000),
     )
 
     assert not assessment.ok
@@ -133,30 +123,8 @@ def test_the_threshold_can_be_moved():
     """A caller who knows the extract is shrinking can say how far is fine."""
     shrunk = comparison(staged_areas=200, staged_vertices=1_030_000)
 
-    assert not assess(shrunk, covered(matched=200)).ok
-    assert assess(shrunk, covered(matched=200), min_ratio=0.5).ok
-
-
-def test_a_style_matching_nothing_is_refused():
-    """The wrong .lyrx paints every feature in the default symbol.
-
-    That reads as a design choice rather than a fault, so it is worth stopping
-    for rather than warning about.
-    """
-    assessment = assess(comparison(), covered(['A', 'B'], matched=0))
-
-    assert not assessment.ok
-    assert any('wrong .lyrx' in r for r in assessment.refusals)
-
-
-def test_a_style_missing_a_few_names_is_only_a_warning():
-    """The boundaries are still right, and a new style can be loaded later."""
-    assessment = assess(
-        comparison(), covered(['A New Nation', 'Another'], matched=296),
-    )
-
-    assert assessment.ok
-    assert any('default symbol' in w for w in assessment.warnings)
+    assert not assess(shrunk).ok
+    assert assess(shrunk, min_ratio=0.5).ok
 
 
 def test_reports_what_changed():
@@ -164,7 +132,6 @@ def test_reports_what_changed():
     assessment = assess(
         comparison(added=['New Area'], removed=['Gone Area'],
                    changed=['Moved Area']),
-        covered(),
     )
 
     assert assessment.ok
@@ -178,7 +145,6 @@ def test_a_long_list_of_names_is_summarised():
     """A warning that runs to 246 names is one nobody reads."""
     assessment = assess(
         comparison(removed=[f'Area {n}' for n in range(246)]),
-        covered(),
     )
 
     warning = next(w for w in assessment.warnings if 'no longer' in w)

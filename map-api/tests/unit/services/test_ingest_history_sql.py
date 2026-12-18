@@ -127,8 +127,7 @@ def comparison(app, session):  # pylint: disable=unused-argument
             geom geometry(Geometry, 3857));
     """)
 
-    identity = SimpleNamespace(key='global_id', label='label',
-                               fold_duplicates=False)
+    identity = SimpleNamespace(key='global_id', label='label')
     yield SimpleNamespace(
         cursor=cursor,
         spec=SimpleNamespace(

@@ -82,17 +82,6 @@ class LoadComparison:  # pylint: disable=too-many-instance-attributes
 
 
 @dataclass
-class StyleCoverage:
-    """How much of the staged data the style knows how to draw."""
-
-    # Values the style has no class for, which would draw in its default symbol.
-    unmatched: list = field(default_factory=list)
-    # How many matched, separating a style a little behind the data from the
-    # wrong file entirely.
-    matched: int = 0
-
-
-@dataclass
 class Assessment:
     """What the guard concluded, and why."""
 
@@ -114,7 +103,6 @@ def _ratio(new: int, old: int) -> float:
 
 def assess(
     comparison: LoadComparison,
-    coverage: StyleCoverage,
     noun: str = 'areas',
     min_ratio: float = DEFAULT_MIN_RATIO,
     allow_shrink: bool = False,
@@ -128,7 +116,6 @@ def assess(
 
     if comparison.is_first_load:
         # Nothing stored, so nothing to lose. The SQL checks have run.
-        _assess_style(assessment, coverage)
         return assessment
 
     area_ratio = _ratio(comparison.staged_areas, comparison.existing_areas)
@@ -179,29 +166,7 @@ def assess(
             f'{_sample(comparison.changed)}'
         )
 
-    _assess_style(assessment, coverage)
     return assessment
-
-
-def _assess_style(assessment: Assessment, coverage: StyleCoverage):
-    """Judge the .lyrx against the names it will have to draw.
-
-    Matching nothing is the wrong file, and would paint the layer in the
-    default symbol - a design choice, to look at. Missing a few names is a
-    style behind the data: worth saying, not worth blocking.
-    """
-    if coverage.matched == 0:
-        assessment.refusals.append(
-            'the style matches none of the area names in this extract; it is '
-            'the wrong .lyrx, or it keys on a field the extract does not have'
-        )
-        return
-
-    if coverage.unmatched:
-        assessment.warnings.append(
-            f'{len(coverage.unmatched)} area names have no class in the style '
-            f'and will draw in its default symbol: {_sample(coverage.unmatched)}'
-        )
 
 
 def _sample(names: list, limit: int = 5) -> str:

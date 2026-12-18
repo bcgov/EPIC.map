@@ -61,8 +61,6 @@ class LocalLayer(NamedTuple):
     # layer's fields on purpose, and dumping another through it answers with
     # the bounds and nothing else.
     serves_feature_detail: bool = False
-    # Names a feature in What's here.
-    name_column: Optional[str] = None
     # Whether its custodian limits who may see it. Enforced under RESTRICT_LAYER_ACCESS.
     access_controlled: bool = False
     # Reads the layer from the BCGW, where there is no table here.
@@ -84,7 +82,6 @@ LOCAL_LAYERS = {
         # Named in live.py, which reads them.
         detail_columns=(),
         serves_feature_detail=True,
-        name_column='cnsltn_area_name',
         access_controlled=True,
         live_reader=PipReader,
     ),

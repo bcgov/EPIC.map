@@ -136,42 +136,30 @@ class TestDigest:
 
     def test_the_same_files_hash_the_same(self, tmp_path):
         """Otherwise every scheduled run would reload an unchanged delivery."""
-        extract = write(tmp_path, 'PIP.gpkg', 'boundaries')
-        lyrx = write(tmp_path, 'PIP.lyrx', 'symbology')
+        polygons = write(tmp_path, 'EAOPoly.gpkg', 'polygons')
+        lines = write(tmp_path, 'EAOLine.gpkg', 'lines')
 
-        assert ingest.digest([extract, lyrx]) == ingest.digest([extract, lyrx])
+        assert ingest.digest([polygons, lines]) == ingest.digest([polygons, lines])
 
-    def test_a_symbology_only_re_export_is_a_change(self, tmp_path):
-        """A corrected colour table against the same geometry.
-
-        Hashing the extract alone calls this unchanged, records 'skipped', and
-        the new colours never reach the map.
-        """
-        extract = write(tmp_path, 'PIP.gpkg', 'boundaries')
-        before = ingest.digest([extract, write(tmp_path, 'PIP.lyrx', 'old')])
-        after = ingest.digest([extract, write(tmp_path, 'PIP.lyrx', 'new')])
+    def test_a_change_to_one_file_of_several_is_a_change(self, tmp_path):
+        """A delivery of one file per layer is unchanged only when every file is."""
+        polygons = write(tmp_path, 'EAOPoly.gpkg', 'polygons')
+        before = ingest.digest([polygons, write(tmp_path, 'EAOLine.gpkg', 'old')])
+        after = ingest.digest([polygons, write(tmp_path, 'EAOLine.gpkg', 'new')])
 
         assert before != after
 
-    def test_an_extract_only_re_export_is_a_change(self, tmp_path):
-        """The other half: new boundaries under the same symbology."""
-        lyrx = write(tmp_path, 'PIP.lyrx', 'symbology')
-        before = ingest.digest([write(tmp_path, 'PIP.gpkg', 'old'), lyrx])
-        after = ingest.digest([write(tmp_path, 'PIP.gpkg', 'new'), lyrx])
-
-        assert before != after
-
-    def test_dropping_the_lyrx_from_the_hash_is_a_different_answer(self, tmp_path):
+    def test_dropping_a_file_from_the_hash_is_a_different_answer(self, tmp_path):
         """Names and lengths are mixed in, so a file cannot be left out silently."""
-        extract = write(tmp_path, 'PIP.gpkg', 'boundaries')
-        lyrx = write(tmp_path, 'PIP.lyrx', 'symbology')
+        polygons = write(tmp_path, 'EAOPoly.gpkg', 'polygons')
+        lines = write(tmp_path, 'EAOLine.gpkg', 'lines')
 
-        assert ingest.digest([extract]) != ingest.digest([extract, lyrx])
+        assert ingest.digest([polygons]) != ingest.digest([polygons, lines])
 
     def test_a_rename_is_a_change(self, tmp_path):
         """The filename is part of the hash: two deliveries, not one republished."""
-        first = write(tmp_path, 'PIP.gpkg', 'boundaries')
-        second = write(tmp_path, 'PIP_CONSULTATION_AREAS.gpkg', 'boundaries')
+        first = write(tmp_path, 'EAOProjectData.gpkg', 'footprints')
+        second = write(tmp_path, 'EAO_PROJECT_DATA.gpkg', 'footprints')
 
         assert ingest.digest([first]) != ingest.digest([second])
 
@@ -183,24 +171,9 @@ class TestDigest:
 
         assert before != after
 
-    def test_a_delivered_style_hashes_as_it_did(self, tmp_path):
-        """A digest already stored for PIP keeps its meaning past this change.
-
-        Otherwise the deploy itself would reload a delivery nothing changed in.
-        """
-        extract = write(tmp_path, 'PIP.gpkg', 'boundaries')
-        lyrx = write(tmp_path, 'PIP.lyrx', 'symbology')
-        owned = ingest.owned_style_digest(PIP_CONSULTATION_AREAS)
-
-        assert ingest.digest([extract, lyrx], owned) == ingest.digest([extract, lyrx])
-
 
 class TestOwnedStyleDigest:
     """What the digest sees of a style that lives in the tree, not the delivery."""
-
-    def test_a_delivered_style_contributes_nothing(self):
-        """There is a .lyrx in the hash already; this is for layers without one."""
-        assert ingest.owned_style_digest(PIP_CONSULTATION_AREAS) == ''
 
     def test_the_same_style_hashes_the_same(self):
         """Or every scheduled run would reload the 74MB extract over nothing."""
@@ -1123,6 +1096,13 @@ def test_a_translated_style_still_requires_its_lyrx():
     """No file for PIP's colours is a usage error, not a refusal."""
     with pytest.raises(ingest.CannotRunError, match='--lyrx'):
         ingest.build_style(PIP_CONSULTATION_AREAS, None)
+
+
+def test_a_layer_with_rows_refuses_a_lyrx():
+    """Its style is built here, so the file would go unread."""
+    args = make_args(layer='eao', source=['EAOProjectData.gpkg'], lyrx='EAO.lyrx')
+
+    assert 'takes no --lyrx' in ingest.usage_problem(args, EAO_PROJECT_DATA)
 
 
 # What a load changed, per feature. The pre-transform comparison cannot answer

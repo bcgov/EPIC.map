@@ -117,7 +117,7 @@ def test_the_source_layer_is_left_for_the_ingest():
 
 
 def test_the_manifest_lists_every_category():
-    """The ingest records coverage, as it does for a translated .lyrx."""
+    """The stored manifest names every class, as a translated .lyrx's does."""
     assert style_manifest()['classes'] == [c.slug for c in CATEGORIES]
 
 
