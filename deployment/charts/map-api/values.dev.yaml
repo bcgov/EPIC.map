@@ -19,7 +19,7 @@ corsOrigin: "https://map-web-c8b80a-dev.apps.gold.devops.gov.bc.ca,https://dev.c
 # map-api/src/map_api/config.py for why this is a list and not one audience.
 allowedClientIds: "epic-centre,epic-map"
 
-# Temporary gate while testers come in: a role under these groups, e.g. /TRACK/VIEWER. NO_ROLE grants nothing.
+# Only users with a role under these groups reach the map, e.g. /TRACK/VIEWER. NO_ROLE grants nothing.
 allowedAppGroups: "TRACK"
 
 # Serves PIP, read live from BCGW Delivery with the proxy account in map-bcgw.
