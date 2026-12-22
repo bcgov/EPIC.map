@@ -88,7 +88,9 @@ behind the same Track-role gate as the rest of the API, and is open to every IDI
 agreed to, and never by the browser. Zooms 6 to 8 are cut from a simplified copy of the province,
 held in `map-redis` and in map-api's memory, each no longer than 10 minutes from its read, and rebuilt
 in the background while anyone is zoomed out. Without `map-redis`, zoom 9 and up are read live every
-time and zooms 6 to 8 are built in memory once per 10 minutes. Its colours come from the ingest's
+time and zooms 6 to 8 are built in memory once per 10 minutes. From zoom 9 each tile reads its areas whole,
+several MB over north-central BC, so a pod builds two at a time and the rest wait; one that waits 10 s
+answers 503. Its colours come from the ingest's
 `pip` job, which loads only the `.lyrx`, so leave that running.
 
 ## Creating `map-ingest-s3`

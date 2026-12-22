@@ -1,4 +1,5 @@
 """Tests for hosted layers read from the BCGW: stubbed Oracle rows, real PostGIS."""
+import threading
 import time
 from datetime import datetime
 from http import HTTPStatus
@@ -20,7 +21,8 @@ import map_api.services.local_layer_service.live_cache as cache_module
 from map_api.services.local_layer_service.live_cache import LiveCache
 from map_api.services.selection import Selection
 from map_api.utils.constant import (
-    LIVE_BATCH_AREAS, LIVE_CACHE_SECONDS, LIVE_CACHE_TIMEOUT_SECONDS, LIVE_REFRESH_AHEAD_SECONDS, LIVE_RETRY_SECONDS)
+    LIVE_BATCH_AREAS, LIVE_CACHE_SECONDS, LIVE_CACHE_TIMEOUT_SECONDS, LIVE_REFRESH_AHEAD_SECONDS, LIVE_RETRY_SECONDS,
+    LIVE_TILE_READS)
 from tests.utilities.factory_utils import factory_auth_header, factory_user, non_idir_claims
 from tests.utilities.fake_redis import FakeRedis
 
@@ -94,6 +96,27 @@ def build_lock():
     yield lock
     if lock.locked():
         lock.release()
+
+
+@pytest.fixture()
+def read_slots():
+    """Take every full-detail read slot, as a burst of tiles would, and give them back after."""
+    reading = service_module._READING  # pylint: disable=protected-access
+    taken = [reading.acquire(blocking=False) for _ in range(LIVE_TILE_READS)]
+    assert all(taken)
+    yield
+    for _ in taken:
+        reading.release()
+
+
+def free_read_slots():
+    """Return how many full-detail read slots are free, leaving them so."""
+    reading = service_module._READING  # pylint: disable=protected-access
+    taken = [reading.acquire(blocking=False) for _ in range(LIVE_TILE_READS)]
+    for got in taken:
+        if got:
+            reading.release()
+    return sum(taken)
 
 
 @pytest.fixture()
@@ -423,6 +446,78 @@ def test_a_province_another_thread_built_is_taken_from_memory(
         assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[1])
 
     batches.assert_not_called()
+
+
+def test_with_every_read_slot_busy_a_full_detail_tile_answers_503_unasked(
+        app, session, monkeypatch, read_slots, caplog):
+    """After a cap on the wait, rather than queue on BCGW with every thread."""
+    # Alembic's fileConfig disables existing loggers once a test has run migrations.
+    monkeypatch.setattr(app.logger, 'disabled', False)
+    monkeypatch.setattr(service_module, 'LIVE_TILE_WAIT_SECONDS', 0.05)
+    started = time.monotonic()
+
+    with patch(ROWS) as rows, pytest.raises(ServiceUnavailableError):
+        LocalLayerService.tile(live_pip(), *TILE)
+
+    assert time.monotonic() - started < 1
+    rows.assert_not_called()
+    assert 'A pip_consultation_areas tile waited 0.05s for a BCGW read.' in caplog.text
+
+
+def test_busy_read_slots_hold_up_neither_a_zoomed_out_tile_nor_a_held_one(
+        app, session, monkeypatch, read_slots, live_cache):
+    """The cap is on full-detail reads alone."""
+    monkeypatch.setattr(service_module, 'LIVE_TILE_WAIT_SECONDS', 0.05)
+    LiveCache.put('tile/pip_consultation_areas/9/81/175', b'held', time.time())
+
+    with province_of([an_area()]):
+        assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[0])
+    with patch(ROWS) as rows:
+        assert LocalLayerService.tile(live_pip(), *TILE) == b'held'
+
+    rows.assert_not_called()
+
+
+def test_a_read_slot_is_given_back_after_a_tile_even_one_that_failed(app, session):
+    """Or each failure would take one for good."""
+    with patch(ROWS, return_value=[an_area()]):
+        LocalLayerService.tile(live_pip(), *TILE)
+    with patch(ROWS, side_effect=ServiceUnavailableError('down')), pytest.raises(ServiceUnavailableError):
+        LocalLayerService.tile(live_pip(), 9, 82, 175)
+
+    assert free_read_slots() == LIVE_TILE_READS
+
+
+def test_only_so_many_full_detail_tiles_are_built_at_once(monkeypatch):
+    """From the read to the encode, so a burst never holds every tile's areas at once."""
+    guard, running, peak = threading.Lock(), [0], [0]
+
+    def areas_in_tile(*_):
+        with guard:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        time.sleep(0.02)
+        return ['an area']
+
+    def encode_areas(*_):
+        time.sleep(0.02)
+        with guard:
+            running[0] -= 1
+        return b''
+
+    monkeypatch.setattr(LocalLayerService, '_areas_in_tile', staticmethod(areas_in_tile))
+    monkeypatch.setattr(LocalLayerService, '_encode_areas', staticmethod(encode_areas))
+    burst = [
+        threading.Thread(target=LocalLayerService._read_live_tile,  # pylint: disable=protected-access
+                         args=(live_pip(), *TILE))
+        for _ in range(6)
+    ]
+    for thread in burst:
+        thread.start()
+    for thread in burst:
+        thread.join()
+
+    assert peak[0] == LIVE_TILE_READS
 
 
 def test_a_second_low_tile_takes_the_province_from_memory(app, session):

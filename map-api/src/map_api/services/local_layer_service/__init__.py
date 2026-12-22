@@ -36,7 +36,8 @@ from map_api.services.audit_service import AuditService
 from map_api.services.layer_access_service import ANY_IDIR, LAYER_GROUP_ROOT, LayerAccessService
 from map_api.utils.constant import (
     BC_EXTENT, LIVE_BATCH_AREAS, LIVE_BUILD_WAIT_SECONDS, LIVE_CACHE_SECONDS, LIVE_EXTENT_MARGIN_DEGREES,
-    LIVE_OUTLINE_SIMPLIFY_METRES, LIVE_PROVINCE_SIMPLIFY_METRES, LIVE_REFRESH_AHEAD_SECONDS, LIVE_RETRY_SECONDS)
+    LIVE_OUTLINE_SIMPLIFY_METRES, LIVE_PROVINCE_SIMPLIFY_METRES, LIVE_REFRESH_AHEAD_SECONDS, LIVE_RETRY_SECONDS,
+    LIVE_TILE_READS, LIVE_TILE_WAIT_SECONDS)
 
 from .live import BCGW_SRID, PipReader
 from .live_cache import LiveCache
@@ -181,8 +182,11 @@ _BUILD_FAILED: dict = {}
 # And the province itself, as (areas, read), so a tile need not fetch and decode it all from Redis.
 # Replaced whole, never changed, and dropped when Redis would drop it.
 _PROVINCES: dict = {}
+# Per pod: full-detail live tiles built at once, as each holds its areas whole until encoded.
+_READING = threading.BoundedSemaphore(LIVE_TILE_READS)
 
 UNCACHED_MESSAGE = 'This layer cannot be drawn this far out just now. Please zoom in or try again.'
+BUSY_MESSAGE = 'This layer is busy just now. Please try again.'
 
 # Half the width of the web mercator world, in metres.
 WEB_MERCATOR_HALF = 20037508.342789244
@@ -336,19 +340,30 @@ class LocalLayerService:
         """Return a tile and when its areas were read: cut from the simplified province when zoomed out."""
         if z < GENERALIZED_BELOW_ZOOM:
             areas, read = cls._province_in_tile(layer, z, x, y)
-            srid = HOSTED_SRID
-        else:
-            read = time.time()
-            areas, srid = cls._areas_in_tile(layer, z, x, y), BCGW_SRID
-        if not areas:
-            return b'', read
+            return cls._encode_areas(layer, areas, HOSTED_SRID, (z, x, y)), read
 
+        # Held through the encode too, as the areas stay in memory until then.
+        if not _READING.acquire(timeout=LIVE_TILE_WAIT_SECONDS):  # pylint: disable=consider-using-with
+            current_app.logger.warning('A %s tile waited %ss for a BCGW read.', layer.mvt_layer, LIVE_TILE_WAIT_SECONDS)
+            raise ServiceUnavailableError(BUSY_MESSAGE)
+        try:
+            read = time.time()
+            return cls._encode_areas(layer, cls._areas_in_tile(layer, z, x, y), BCGW_SRID, (z, x, y)), read
+        finally:
+            _READING.release()
+
+    @classmethod
+    def _encode_areas(cls, layer: LocalLayer, areas: list, srid: int, address: tuple) -> bytes:
+        """Encode areas as one tile; empty when there are none."""
+        if not areas:
+            return b''
         rows, binds = _unnested(layer, areas)
         source = f"""(
             SELECT ST_Transform(ST_GeomFromWKB(shape, {srid}), {HOSTED_SRID}) AS geom, {', '.join(layer.properties)}
             FROM {rows}
         )"""
-        return cls._encode(layer, source, 'a.geom', {'z': z, 'x': x, 'y': y, **binds}), read
+        z, x, y = address
+        return cls._encode(layer, source, 'a.geom', {'z': z, 'x': x, 'y': y, **binds})
 
     @staticmethod
     def _areas_in_tile(layer: LocalLayer, z: int, x: int, y: int) -> list:
