@@ -379,7 +379,7 @@ LIVE_CACHE_SECONDS = 10 * 60
 # How long one Redis call may take before the cache is skipped.
 LIVE_CACHE_TIMEOUT_SECONDS = 0.5
 
-# Simplification of the province-wide copy below zoom 9, in metres in BC Albers:
+# Simplification of the province-wide copy below zoom 10, in metres in BC Albers:
 # the hosted copy's 250 in EPSG:3857, on the ground at 54N.
 LIVE_PROVINCE_SIMPLIFY_METRES = 150
 
@@ -396,7 +396,7 @@ LIVE_BUILD_WAIT_SECONDS = 10
 # After a failed build, zoomed-out tiles answer 503 this long rather than each wait out BCGW again.
 LIVE_RETRY_SECONDS = 30
 
-# Full-detail live tiles built at once, per pod: each holds whole areas, up to 7 MB a tile over north-central
+# Full-detail live tiles built at once, per pod: each holds whole areas, several MB a tile over north-central
 # BC, and eight at once overran test's 512 MiB (2026-12-22). Leaves one BCGW connection for searches.
 LIVE_TILE_READS = 2
 

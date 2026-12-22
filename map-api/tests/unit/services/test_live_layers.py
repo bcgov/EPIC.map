@@ -33,11 +33,11 @@ BATCHES = 'map_api.services.local_layer_service.live.ProxyService.batches'
 PROVINCE = 'province/pip_consultation_areas'
 ENDPOINT = f'/api/local/layers/{PIP_OBJECT_NAME}'
 
-# The z9 tile over -123, 49, and a square inside it.
-TILE = (9, 81, 175)
+# The z10 tile over -123, 49, the shallowest read at full detail, and a square inside it.
+TILE = (10, 162, 351)
 A_SQUARE = 'POLYGON((-123 49, -123 49.1, -122.9 49.1, -122.9 49, -123 49))'
-# The tiles holding that square below zoom 9.
-LOW_TILES = ((6, 10, 21), (7, 20, 43), (8, 40, 87))
+# The tiles holding that square below zoom 10, cut from the simplified province.
+LOW_TILES = ((6, 10, 21), (7, 20, 43), (8, 40, 87), (9, 81, 175))
 # Near Fort Nelson, in none of those tiles.
 FAR_SQUARE = 'POLYGON((-122.7 58.8, -122.7 58.9, -122.6 58.9, -122.6 58.8, -122.7 58.8))'
 
@@ -232,7 +232,7 @@ def test_a_live_tile_holds_the_areas_oracle_returned(app, session):
     assert GUID.encode() in tile
     box = rows.call_args.kwargs
     bare = db.session.execute(text(
-        'SELECT ST_XMax(e) - ST_XMin(e) FROM ST_Transform(ST_Segmentize(ST_TileEnvelope(9, 81, 175), 100), 3005) AS e'
+        'SELECT ST_XMax(e) - ST_XMin(e) FROM ST_Transform(ST_Segmentize(ST_TileEnvelope(10, 162, 351), 100), 3005) AS e'
     )).scalar()
     # The tile plus its buffer each side, so areas just past a seam are drawn.
     assert box['xmax'] - box['xmin'] == pytest.approx(bare * (1 + 2 * MVT_BUFFER / MVT_EXTENT), rel=0.002)
@@ -468,7 +468,7 @@ def test_busy_read_slots_hold_up_neither_a_zoomed_out_tile_nor_a_held_one(
         app, session, monkeypatch, read_slots, live_cache):
     """The cap is on full-detail reads alone."""
     monkeypatch.setattr(service_module, 'LIVE_TILE_WAIT_SECONDS', 0.05)
-    LiveCache.put('tile/pip_consultation_areas/9/81/175', b'held', time.time())
+    LiveCache.put('tile/pip_consultation_areas/10/162/351', b'held', time.time())
 
     with province_of([an_area()]):
         assert b'Taku River Tlingit First Nation' in LocalLayerService.tile(live_pip(), *LOW_TILES[0])
@@ -483,7 +483,7 @@ def test_a_read_slot_is_given_back_after_a_tile_even_one_that_failed(app, sessio
     with patch(ROWS, return_value=[an_area()]):
         LocalLayerService.tile(live_pip(), *TILE)
     with patch(ROWS, side_effect=ServiceUnavailableError('down')), pytest.raises(ServiceUnavailableError):
-        LocalLayerService.tile(live_pip(), 9, 82, 175)
+        LocalLayerService.tile(live_pip(), 10, 163, 351)
 
     assert free_read_slots() == LIVE_TILE_READS
 
@@ -890,7 +890,7 @@ def test_without_redis_low_zooms_are_built_once_and_held_in_memory(app, session,
 def test_a_live_tile_is_not_stored_by_the_browser(app, client, jwt, session):
     """Redis holds it as long as BCGW allows, so the browser may add nothing."""
     with patch(ROWS, return_value=[an_area()]):
-        response = client.get(f'{ENDPOINT}/tiles/9/81/175', headers=factory_auth_header(jwt))
+        response = client.get(f'{ENDPOINT}/tiles/10/162/351', headers=factory_auth_header(jwt))
 
     assert response.status_code == HTTPStatus.OK
     assert 'no-store' in response.headers['Cache-Control']
@@ -983,7 +983,7 @@ def test_a_live_layer_is_dated_by_the_warehouse(app, client, jwt, session):
 
 def test_a_live_layer_is_never_asked_for_by_a_user_it_refuses(app, client, jwt, session):
     """BCGW trusts us to check, so the check comes first."""
-    endpoints = ('', '/style', '/tiles/9/81/175', f'/features/{GUID}')
+    endpoints = ('', '/style', '/tiles/10/162/351', f'/features/{GUID}')
     headers = factory_auth_header(jwt, non_idir_claims())
 
     with patch(ROWS) as rows:
@@ -996,12 +996,12 @@ def test_a_live_layer_is_never_asked_for_by_a_user_it_refuses(app, client, jwt, 
 def test_an_unreachable_warehouse_is_unavailable(app, client, jwt, session):
     """A 503, not an empty tile that reads as no areas here."""
     with patch(ROWS, side_effect=ServiceUnavailableError('down')):
-        response = client.get(f'{ENDPOINT}/tiles/9/81/175', headers=factory_auth_header(jwt))
+        response = client.get(f'{ENDPOINT}/tiles/10/162/351', headers=factory_auth_header(jwt))
 
     assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
 
-LAYER_PATHS = ('', '/style', '/tiles/9/81/175', f'/features/{GUID}')
+LAYER_PATHS = ('', '/style', '/tiles/10/162/351', f'/features/{GUID}')
 
 
 def answer(sql, **_):

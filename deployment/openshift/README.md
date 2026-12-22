@@ -85,10 +85,10 @@ This prompts for the password, so it stays out of your shell history:
 Then set `showPipLayer: true` and upgrade the chart. Without the secret, PIP answers 503. It sits
 behind the same Track-role gate as the rest of the API, and is open to every IDIR user past it
 (see "Granting restricted layers"). It draws from zoom 6. Its tiles are held in `map-redis` for 10 minutes, the most BCGW
-agreed to, and never by the browser. Zooms 6 to 8 are cut from a simplified copy of the province,
+agreed to, and never by the browser. Zooms 6 to 9 are cut from a simplified copy of the province,
 held in `map-redis` and in map-api's memory, each no longer than 10 minutes from its read, and rebuilt
-in the background while anyone is zoomed out. Without `map-redis`, zoom 9 and up are read live every
-time and zooms 6 to 8 are built in memory once per 10 minutes. From zoom 9 each tile reads its areas whole,
+in the background while anyone is zoomed out. Without `map-redis`, zoom 10 and up are read live every
+time and zooms 6 to 9 are built in memory once per 10 minutes. From zoom 10 each tile reads its areas whole,
 several MB over north-central BC, so a pod builds two at a time and the rest wait; one that waits 10 s
 answers 503. Its colours come from the ingest's
 `pip` job, which loads only the `.lyrx`, so leave that running.
