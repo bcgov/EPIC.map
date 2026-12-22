@@ -21,8 +21,8 @@ allowedClientIds: "epic-centre,epic-map"
 # Only users with a role under these groups reach the map, e.g. /TRACK/VIEWER. NO_ROLE grants nothing.
 allowedAppGroups: "TRACK"
 
-# Off until map-bcgw holds the proxy account for BCGW's Test database.
-showPipLayer: false
+# Serves PIP, read live from BCGW Test with the proxy account in map-bcgw.
+showPipLayer: true
 
 # EPIC.Track's API base URL for this environment, without /api/v1. The project
 # dots come from it, and the EAO footprints are filtered to the projects those
