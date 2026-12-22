@@ -170,6 +170,8 @@ def create_app(run_mode=os.getenv('FLASK_ENV', 'development')):
         500 for the user, so it is logged and swallowed. That is a deliberate
         trade: this is an activity log, not a ledger the response depends on.
         """
+        # Taken off g, so a reused app context cannot pass one request's layers to the next.
+        restricted_layers = g.pop('audit_restricted_layers', None)
         token_info = getattr(g, 'token_info', None)
         if token_info is None:
             return response
@@ -180,6 +182,7 @@ def create_app(run_mode=os.getenv('FLASK_ENV', 'development')):
                 method=request.method,
                 path=request.path,
                 status_code=response.status_code,
+                restricted_layers=restricted_layers,
             )
         except Exception:  # noqa: B902; pylint: disable=broad-except
             db.session.rollback()

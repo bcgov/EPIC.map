@@ -21,6 +21,7 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import text
 
+from map_api.models.audit_event import AuditEvent
 from map_api.models.db import db
 from map_api.services.bcgw_service import BcgwService
 from map_api.services.local_layer_service import LocalLayerService
@@ -216,6 +217,27 @@ def test_a_restricted_layer_is_searched_only_for_its_viewers(app, client, jwt, s
 
     assert (refused['status'], refused['features'], refused['error']) == ('error', [], NOT_FOUND_MESSAGE)
     assert [feature['id'] for feature in allowed['features']] == ['{P1}']
+
+
+def last_audited_layers(session):
+    """Return the restricted layers the latest audited call reached."""
+    return session.query(AuditEvent).order_by(AuditEvent.id.desc()).first().restricted_layers
+
+
+def test_a_search_audits_the_restricted_layers_it_read(app, client, jwt, session):
+    """A refusal, or a search of none straight after one that read PIP, names none."""
+    insert_eao('{F1}')
+
+    ask(client, jwt, hosted=[PIP])
+    read = last_audited_layers(session)
+    ask(client, jwt, non_idir_claims(), hosted=[PIP])
+    refused = last_audited_layers(session)
+    ask(client, jwt, hosted=[PIP])
+    nothing = ask(client, jwt)
+    without = last_audited_layers(session)
+
+    assert nothing.status_code == HTTPStatus.OK
+    assert (read, refused, without) == ([PIP], None, None)
 
 
 def test_lists_the_user_s_imported_features_under_the_selection(app, client, jwt, session):

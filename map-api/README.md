@@ -77,8 +77,10 @@ embedding the map, add its Keycloak client id (the `azp` its tokens carry) to
 `JWT_OIDC_CLIENT_ID` no longer decides who may call.
 
 Requests that reach a handler are recorded by `AuditService` — auth guid, IDIR
-username, the calling application from `azp`, method, path and status. The table
-is append-only; rows are never updated or deleted.
+username, the calling application from `azp`, method, path and status, plus
+`restricted_layers`: every restricted layer the request reached, so a Select area
+search that read PIP is found by the same query as a PIP tile. The table is
+append-only; rows are never updated or deleted.
 
 ## Commands
 

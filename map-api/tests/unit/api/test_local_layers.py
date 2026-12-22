@@ -24,6 +24,7 @@ from unittest.mock import patch
 
 import pytest
 
+from map_api.models.audit_event import AuditEvent
 from map_api.services.layer_access_service import LAYER_GROUP_ROOT
 from tests.utilities.factory_utils import factory_auth_header, idir_claims, layer_viewers, non_idir_claims
 
@@ -463,3 +464,17 @@ def test_an_open_layer_is_served_to_everyone(app, client, jwt, session):
 
     assert response.status_code == HTTPStatus.OK
     assert 'no-store' not in response.headers['Cache-Control']
+
+
+@pytest.mark.parametrize('object_name,claims,audited', [
+    (OBJECT_NAME, idir_claims, [OBJECT_NAME]),
+    (OBJECT_NAME, non_idir_claims, None),
+    (EAO_OBJECT_NAME, idir_claims, None),
+])
+def test_a_tile_audits_a_restricted_layer_it_served(
+        app, client, jwt, session, object_name, claims, audited):
+    """So one query finds every PIP tile served; a refused tile or an open layer names none."""
+    with patch(TILE_SERVICE, return_value=A_TILE):
+        client.get(f'/api/local/layers/{object_name}/tiles/9/74/165', headers=factory_auth_header(jwt, claims()))
+
+    assert session.query(AuditEvent).order_by(AuditEvent.id.desc()).first().restricted_layers == audited

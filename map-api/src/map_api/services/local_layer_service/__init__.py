@@ -32,6 +32,7 @@ from sqlalchemy import text
 
 from map_api.exceptions import ServiceUnavailableError
 from map_api.models.db import db
+from map_api.services.audit_service import AuditService
 from map_api.services.layer_access_service import ANY_IDIR, LAYER_GROUP_ROOT, LayerAccessService
 from map_api.utils.constant import (
     BC_EXTENT, LIVE_BATCH_AREAS, LIVE_BUILD_WAIT_SECONDS, LIVE_CACHE_SECONDS, LIVE_EXTENT_MARGIN_DEGREES,
@@ -288,9 +289,11 @@ class LocalLayerService:
 
     @staticmethod
     def layer_for(object_name: str) -> Optional[LocalLayer]:
-        """Return the layer registered under `object_name`, or None if unknown or hidden."""
+        """Return the registered layer, or None if unknown or hidden; a restricted one is noted for the audit."""
         if is_hidden(object_name):
             return None
+        if is_access_checked(object_name):
+            AuditService.note_restricted_layer(object_name)
         return LOCAL_LAYERS.get(object_name)
 
     @classmethod
