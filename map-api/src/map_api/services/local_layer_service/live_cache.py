@@ -1,7 +1,7 @@
 """Live layers held in Redis, for no longer than BCGW agreed to.
 
 Only what every user is shown alike: tiles, and the simplified province they are cut from below
-zoom 9. Never an area's contacts or a What's here answer. map-redis keeps nothing on disk.
+zoom 10. Never an area's contacts or a What's here answer. map-redis keeps nothing on disk.
 """
 import base64
 import json

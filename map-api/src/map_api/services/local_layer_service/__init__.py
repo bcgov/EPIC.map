@@ -171,9 +171,12 @@ MVT_BUFFER = 64
 # vertices are read only to be snapped onto the same integers.
 GENERALIZED_BELOW_ZOOM = 9
 
-# The shallowest zoom a live layer is drawn at, as PIP's style has it. Below
-# GENERALIZED_BELOW_ZOOM its tiles are cut from a simplified copy of the province.
+# The shallowest zoom a live layer is drawn at, as PIP's style has it.
 LIVE_MIN_ZOOM = 6
+
+# From here live tiles read their areas whole from the BCGW. Below it they are cut from the province
+# simplified to LIVE_PROVINCE_SIMPLIFY_METRES: up to about 1.6 px out at zoom 9, 0.8 at zoom 8.
+LIVE_FULL_DETAIL_ZOOM = 10
 
 # Per live layer, per pod: one build of its simplified province at a time, and when one last
 # failed by time.monotonic(), as tiles answer 503 for LIVE_RETRY_SECONDS after.
@@ -330,7 +333,7 @@ class LocalLayerService:
             tile, read = cls._read_live_tile(layer, z, x, y)
             # Counted from the read, so nothing is held past BCGW's limit.
             LiveCache.put(key, tile, read)
-        if z < GENERALIZED_BELOW_ZOOM:
+        if z < LIVE_FULL_DETAIL_ZOOM:
             # On hits too: a view that stays put asks for no new tiles.
             cls._refresh_ahead(layer)
         return tile
@@ -338,7 +341,7 @@ class LocalLayerService:
     @classmethod
     def _read_live_tile(cls, layer: LocalLayer, z: int, x: int, y: int) -> tuple:
         """Return a tile and when its areas were read: cut from the simplified province when zoomed out."""
-        if z < GENERALIZED_BELOW_ZOOM:
+        if z < LIVE_FULL_DETAIL_ZOOM:
             areas, read = cls._province_in_tile(layer, z, x, y)
             return cls._encode_areas(layer, areas, HOSTED_SRID, (z, x, y)), read
 
