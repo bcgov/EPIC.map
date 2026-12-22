@@ -4,16 +4,16 @@
 <text x="60" y="228" font-size="18" fill="#4a5768" text-anchor="start">Downstream consumer</text>
 <text x="60" y="258" font-size="21" fill="#1b2533" text-anchor="start" font-weight="700">EPIC.map in the browser</text>
 <text x="60" y="296" font-size="19" fill="#1b2533" text-anchor="start">Signed-in IDIR users whose</text>
-<text x="60" y="322" font-size="19" fill="#1b2533" text-anchor="start">access is confirmed in ADAM</text>
+<text x="60" y="322" font-size="19" fill="#1b2533" text-anchor="start">access EAO sets in Keycloak</text>
 <text x="60" y="360" font-size="19" fill="#1b2533" text-anchor="start">On-screen map only: no</text>
-<text x="60" y="386" font-size="19" fill="#1b2533" text-anchor="start">reports, downloads or export</text>
+<text x="60" y="386" font-size="19" fill="#1b2533" text-anchor="start">reports, downloads or export</text><rect x="40" y="452" width="290" height="148" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/><text x="60" y="483" font-size="18" fill="#4a5768" text-anchor="start">Sign-in and layer access</text><text x="60" y="512" font-size="19" fill="#1b2533" text-anchor="start" font-weight="700">Keycloak (EAO realm)</text><text x="60" y="546" font-size="18" fill="#1b2533" text-anchor="start">PIP: any IDIR user</text><text x="60" y="572" font-size="18" fill="#1b2533" text-anchor="start">Other layers: named users</text><line x1="185" y1="450" x2="185" y2="410" stroke="#1b2533" stroke-width="2.5" marker-end="url(#a)"/><text x="199" y="437" font-size="18" fill="#1b2533" text-anchor="start">token</text>
 <rect x="440" y="120" width="630" height="480" rx="12" fill="#eef3f9" stroke="#4a5768" stroke-width="2"/>
 <text x="462" y="154" font-size="22" fill="#1b2533" text-anchor="start" font-weight="700">BC Gov OpenShift Gold</text>
 <text x="462" y="180" font-size="18" fill="#4a5768" text-anchor="start">Processing environment</text>
 <rect x="462" y="196" width="586" height="150" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
 <text x="480" y="228" font-size="18" fill="#4a5768" text-anchor="start">Calling server</text>
 <text x="480" y="258" font-size="21" fill="#1b2533" text-anchor="start" font-weight="700">map-api</text>
-<text x="480" y="294" font-size="19" fill="#1b2533" text-anchor="start">Checks the user&#x27;s ADAM access before reading a layer</text>
+<text x="480" y="294" font-size="19" fill="#1b2533" text-anchor="start">Checks each user&#x27;s Keycloak access before reading a layer</text>
 <text x="480" y="321" font-size="19" fill="#1b2533" text-anchor="start">Reads a layer only when someone views it</text>
 <rect x="462" y="430" width="180" height="148" rx="8" fill="#fff" stroke="#1b2533" stroke-width="2"/>
 <text x="478" y="461" font-size="18" fill="#4a5768" text-anchor="start">Temporary cache</text>
@@ -42,9 +42,9 @@
 <text x="1280" y="296" font-size="17" fill="#1b2533" text-anchor="start" font-weight="700">PIP_CONSULTATION_AREAS_SP</text>
 <text x="1280" y="346" font-size="19" fill="#1b2533" text-anchor="start">Two other restricted layers</text>
 <line x1="1280" y1="386" x2="1600" y2="386" stroke="#4a5768" stroke-width="1"/>
-<text x="1280" y="428" font-size="19" fill="#1b2533" text-anchor="start" font-weight="700">ADAM role membership</text>
-<text x="1280" y="457" font-size="18" fill="#4a5768" text-anchor="start">Shows who may see each layer.</text>
-<text x="1280" y="483" font-size="18" fill="#4a5768" text-anchor="start">Read-only access requested</text>
+<text x="1280" y="428" font-size="19" fill="#1b2533" text-anchor="start" font-weight="700">Per-user access</text>
+<text x="1280" y="457" font-size="18" fill="#4a5768" text-anchor="start">Checked by map-api against</text>
+<text x="1280" y="483" font-size="18" fill="#4a5768" text-anchor="start">Keycloak, before each read</text>
 <line x1="1155" y1="148" x2="1155" y2="600" stroke="#a14a00" stroke-width="2.5" stroke-dasharray="4 7"/>
 <text x="1155" y="138" font-size="18" fill="#a14a00" text-anchor="middle" font-weight="700">Network boundary</text>
 <rect x="1074" y="222" width="162" height="36" fill="#fff"/><rect x="1074" y="288" width="162" height="84" fill="#fff"/>

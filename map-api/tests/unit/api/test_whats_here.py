@@ -27,8 +27,7 @@ from map_api.services.local_layer_service import LocalLayerService
 from map_api.services.local_layer_service.live import PipReader
 from map_api.services.selection import Selection
 from map_api.services.whats_here_service import NOT_FOUND_MESSAGE, SEARCH_FAILED_MESSAGE, TOO_DETAILED_MESSAGE
-from tests.utilities.factory_utils import (
-    TEST_AUTH_GUID, factory_auth_header, factory_user, factory_user_layer, restrict_layers)
+from tests.utilities.factory_utils import factory_auth_header, factory_user, factory_user_layer, non_idir_claims
 
 
 ENDPOINT = '/api/whats-here'
@@ -113,9 +112,9 @@ def insert_imported(layer_id, wkt):
     ).scalar()
 
 
-def ask(client, jwt, **body):
+def ask(client, jwt, claims=None, **body):
     """POST a What's here query."""
-    return client.post(ENDPOINT, json={'selection': ['{F1}'], **body}, headers=factory_auth_header(jwt))
+    return client.post(ENDPOINT, json={'selection': ['{F1}'], **body}, headers=factory_auth_header(jwt, claims))
 
 
 def test_requires_a_token(app, client, session):
@@ -207,14 +206,12 @@ def test_a_hidden_hosted_layer_is_not_searched(app, client, jwt, session, monkey
     search.assert_not_called()
 
 
-def test_a_restricted_layer_is_searched_only_for_a_listed_user(app, client, jwt, session, monkeypatch):
+def test_a_restricted_layer_is_searched_only_for_its_viewers(app, client, jwt, session):
     """Not found for anyone else, with areas under the selection either way."""
     insert_eao('{F1}')
     insert_pip('{P1}', 'Adams Lake Indian Band', FOOTPRINT)
 
-    restrict_layers(app, monkeypatch)
-    [refused] = ask(client, jwt, hosted=[PIP]).json['results']
-    restrict_layers(app, monkeypatch, TEST_AUTH_GUID)
+    [refused] = ask(client, jwt, non_idir_claims(), hosted=[PIP]).json['results']
     [allowed] = ask(client, jwt, hosted=[PIP]).json['results']
 
     assert (refused['status'], refused['features'], refused['error']) == ('error', [], NOT_FOUND_MESSAGE)

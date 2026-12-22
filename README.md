@@ -89,11 +89,11 @@ it.
 [`packages/epic-map/.eslintrc.cjs`](packages/epic-map/.eslintrc.cjs) is where those are enforced,
 and the "What the widget does not do" section of the map's README is the reasoning behind them.
 
-### The BCGW connection (proposed)
+### The BCGW connection
 
-`map-api` will read restricted BCGW layers through a read-only proxy account, checking each user's
-access first. This is the planned setup. Until the ADAM check is in place, PIP is read this way
-for any user with a Track role, as the hosted copy it replaces was.
+`map-api` reads restricted BCGW layers through a read-only proxy account, checking each user's
+access first. EAO manages that access in Keycloak: PIP is open to any IDIR user, and other layers
+to the members of a group under `/MAP_LAYERS`.
 
 ![How EPIC.map will read restricted BCGW layers](docs/bcgw-architecture.svg)
 

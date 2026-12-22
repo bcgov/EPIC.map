@@ -37,6 +37,16 @@ def idir_username(token_info) -> str:
     return token_info.get('idir_username') or token_info.get('preferred_username')
 
 
+def is_idir(token_info) -> bool:
+    """Whether the user signed in with IDIR, by the rule EPIC.auth and Centre use."""
+    claims = token_info or {}
+    source = claims.get('loginSource')
+    if isinstance(source, str) and source.strip():
+        return source.strip().casefold() == 'idir'
+    username = claims.get('preferred_username')
+    return isinstance(username, str) and username.strip().casefold().endswith('@idir')
+
+
 def groups(token_info):
     """Return the realm groups the token carries."""
     return (token_info or {}).get('groups') or []

@@ -27,6 +27,7 @@ from map_api.models.user_applied_layer import UserAppliedLayer as UserAppliedLay
 from map_api.models.user_favourite_folder import UserFavouriteFolder as UserFavouriteFolderModel
 from map_api.models.user_favourite_layer import UserFavouriteLayer as UserFavouriteLayerModel
 from map_api.models.user_layer import UserLayer as UserLayerModel
+from map_api.services.local_layer_service import LOCAL_LAYERS
 from map_api.utils.constant import DEFAULT_FOLDER_NAME, DEFAULT_LAYER_OPACITY, LAYER_SOURCE_BCDC
 
 
@@ -47,6 +48,9 @@ TEST_IDIR_USERNAME = 'JSMITH'
 # A second identity, so ownership tests refuse a real user rather than a made up id.
 SECOND_AUTH_GUID = '0f9e8d7c6b5a43210987654321fedcba@idir'
 SECOND_IDIR_USERNAME = 'BJONES'
+
+# A BCeID identity, for the layer rules that turn away anyone not signed in with IDIR.
+BCEID_AUTH_GUID = '5e6f7a8b9c0d41e2f3a4b5c6d7e8f901@bceidboth'
 
 # The keycloak client a token is issued to, in the `azp` claim. In the shared
 # EAO realm every EPIC application receives aud "account", so azp is what
@@ -92,10 +96,17 @@ def factory_auth_header(jwt, claims=None, **overrides):
     return {'Authorization': f'Bearer {token}'}
 
 
-def restrict_layers(app, monkeypatch, *guids):
-    """Limit access-controlled layers to these users for one test."""
-    monkeypatch.setitem(app.config, 'RESTRICT_LAYER_ACCESS', True)
-    monkeypatch.setitem(app.config, 'RESTRICTED_LAYER_USERS', list(guids))
+def non_idir_claims(**overrides):
+    """Return a BCeID user's claims, still past the Track gate, so only a layer's own rule refuses them."""
+    claims = idir_claims(sub=BCEID_AUTH_GUID, preferred_username=BCEID_AUTH_GUID, loginSource='bceidboth')
+    del claims['idir_username']
+    claims.update(overrides)
+    return claims
+
+
+def layer_viewers(monkeypatch, object_name, viewers):
+    """Give one registry layer another viewers rule for one test."""
+    monkeypatch.setitem(LOCAL_LAYERS, object_name, LOCAL_LAYERS[object_name]._replace(viewers=viewers))
 
 
 def set_global_tenant(tenant_id=1):

@@ -86,9 +86,6 @@ epicPublic:
 # Serves PIP, read live from the BCGW; environments opt in. Needs bcgw.secret.
 showPipLayer: false
 
-# Limits restricted layers to the users in RESTRICTED_LAYER_USERS; everyone else gets a 404.
-restrictLayerAccess: false
-
 bcgw:
   # Created by hand in the namespace: the proxy account's connection details.
   secret: map-bcgw

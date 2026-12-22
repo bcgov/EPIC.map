@@ -32,7 +32,7 @@ from sqlalchemy import text
 
 from map_api.exceptions import ServiceUnavailableError
 from map_api.models.db import db
-from map_api.services.layer_access_service import LayerAccessService
+from map_api.services.layer_access_service import ANY_IDIR, LAYER_GROUP_ROOT, LayerAccessService
 from map_api.utils.constant import (
     BC_EXTENT, LIVE_BATCH_AREAS, LIVE_BUILD_WAIT_SECONDS, LIVE_CACHE_SECONDS, LIVE_EXTENT_MARGIN_DEGREES,
     LIVE_OUTLINE_SIMPLIFY_METRES, LIVE_PROVINCE_SIMPLIFY_METRES, LIVE_REFRESH_AHEAD_SECONDS, LIVE_RETRY_SECONDS)
@@ -61,8 +61,9 @@ class LocalLayer(NamedTuple):
     # layer's fields on purpose, and dumping another through it answers with
     # the bounds and nothing else.
     serves_feature_detail: bool = False
-    # Whether its custodian limits who may see it. Enforced under RESTRICT_LAYER_ACCESS.
-    access_controlled: bool = False
+    # Who its custodian lets see it: None for every map user, ANY_IDIR, or a
+    # Keycloak group under LAYER_GROUP_ROOT.
+    viewers: Optional[str] = None
     # Reads the layer from the BCGW, where there is no table here.
     live_reader: Optional[type] = None
 
@@ -82,7 +83,7 @@ LOCAL_LAYERS = {
         # Named in live.py, which reads them.
         detail_columns=(),
         serves_feature_detail=True,
-        access_controlled=True,
+        viewers=ANY_IDIR,
         live_reader=PipReader,
     ),
     'EAO.PROJECT_DATA': LocalLayer(
@@ -129,9 +130,9 @@ LAYER_FLAGS = {PIP_OBJECT_NAME: 'SHOW_PIP_LAYER'}
 
 
 def is_access_checked(object_name: str) -> bool:
-    """Whether this hosted layer is limited to certain users in this environment."""
+    """Whether this hosted layer is limited to certain users."""
     layer = LOCAL_LAYERS.get(object_name)
-    return bool(layer and layer.access_controlled and current_app.config.get('RESTRICT_LAYER_ACCESS'))
+    return bool(layer and layer.viewers is not None)
 
 
 def is_hidden(object_name: str) -> bool:
@@ -139,7 +140,21 @@ def is_hidden(object_name: str) -> bool:
     flag = LAYER_FLAGS.get(object_name)
     if flag is not None and not current_app.config.get(flag):
         return True
-    return is_access_checked(object_name) and not LayerAccessService.may_view(object_name)
+    return is_access_checked(object_name) and not LayerAccessService.may_view(LOCAL_LAYERS[object_name].viewers)
+
+
+def _check_viewers():
+    """Fail at import on a group rule outside LAYER_GROUP_ROOT, which an app's role grant could remove."""
+    for name, layer in LOCAL_LAYERS.items():
+        viewers = layer.viewers
+        if viewers in (None, ANY_IDIR):
+            continue
+        parent, _, group = viewers.rpartition('/')
+        if parent != LAYER_GROUP_ROOT or not group:
+            raise RuntimeError(f'{name} names viewers {viewers!r}, which is not a group under {LAYER_GROUP_ROOT}')
+
+
+_check_viewers()
 
 
 # Integer units per tile side. 4096 is what every renderer assumes.

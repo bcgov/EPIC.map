@@ -21,7 +21,7 @@ from map_api.services.local_layer_service.live_cache import LiveCache
 from map_api.services.selection import Selection
 from map_api.utils.constant import (
     LIVE_BATCH_AREAS, LIVE_CACHE_SECONDS, LIVE_CACHE_TIMEOUT_SECONDS, LIVE_REFRESH_AHEAD_SECONDS, LIVE_RETRY_SECONDS)
-from tests.utilities.factory_utils import factory_auth_header, factory_user, restrict_layers
+from tests.utilities.factory_utils import factory_auth_header, factory_user, non_idir_claims
 from tests.utilities.fake_redis import FakeRedis
 
 
@@ -886,15 +886,13 @@ def test_a_live_layer_is_dated_by_the_warehouse(app, client, jwt, session):
     assert response.json['lastUpdated'].startswith('2026-11-30')
 
 
-def test_a_live_layer_is_never_asked_for_by_an_unlisted_user(app, client, jwt, session, monkeypatch):
+def test_a_live_layer_is_never_asked_for_by_a_user_it_refuses(app, client, jwt, session):
     """BCGW trusts us to check, so the check comes first."""
-    restrict_layers(app, monkeypatch)
     endpoints = ('', '/style', '/tiles/9/81/175', f'/features/{GUID}')
+    headers = factory_auth_header(jwt, non_idir_claims())
 
     with patch(ROWS) as rows:
-        answers = [
-            client.get(f'{ENDPOINT}{path}', headers=factory_auth_header(jwt)).status_code for path in endpoints
-        ]
+        answers = [client.get(f'{ENDPOINT}{path}', headers=headers).status_code for path in endpoints]
 
     assert answers == [HTTPStatus.NOT_FOUND] * 4
     rows.assert_not_called()
