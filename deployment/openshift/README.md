@@ -9,7 +9,7 @@ its `openshift/*.secret.yml`.
 
 | Secret | Created by | Holds |
 |---|---|---|
-| `map-api-secrets` | **you, by hand** - see below | `SECRET_KEY`, `EPIC_TRACK_CLIENT_SECRET`, `RESTRICTED_LAYER_USERS` |
+| `map-api-secrets` | **you, by hand** - see below | `SECRET_KEY`, `EPIC_TRACK_CLIENT_SECRET` |
 | `map-ingest-s3` | **you, by hand** - see below | `S3_BUCKET`, `S3_HOST`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
 | `map-bcgw` | **you, by hand** - see below, only for live BCGW layers | `BCGW_DB_HOST`, `BCGW_DB_PORT`, `BCGW_DB_SERVICE`, `BCGW_DB_USERNAME`, `BCGW_DB_PASSWORD` |
 | `map-db-pguser-map-db` | the Crunchy operator, on install | `user`, `password`, `dbname`, `host`, `port`, `uri` |
@@ -47,15 +47,24 @@ The secret of the `epic-map-api` Keycloak client that map-api reads EPIC.Track w
     oc set data secret/map-api-secrets EPIC_TRACK_CLIENT_SECRET='<client secret from Keycloak>'
     oc rollout restart deployment/map-api
 
-### Limiting restricted layers to named users
+### Granting restricted layers
 
-`restrictLayerAccess: true` in the chart values hides restricted layers (PIP) from everyone not
-listed in `RESTRICTED_LAYER_USERS`. Entries are comma separated, each in the form `<guid>@idir`,
-as held in `staff_users.auth_guid`. With no list, nobody sees them. The list identifies people, so
-it stays in the secret and out of this repo:
+Each restricted layer names who may see it in `LOCAL_LAYERS` (`viewers` in
+`map-api/src/map_api/services/local_layer_service/__init__.py`), and map-api reads that against
+the user's token. PIP is open to every IDIR user. A layer limited to named people names a Keycloak
+group under `/MAP_LAYERS`, such as `/MAP_LAYERS/FN_TERRITORIAL_WS_ZONES`. Everyone else gets a 404.
 
-    oc set data secret/map-api-secrets RESTRICTED_LAYER_USERS='<guid>@idir,<guid>@idir'
-    oc rollout restart deployment/map-api
+Membership is managed in the Keycloak admin console, in each environment's `eao-epic` realm:
+
+1. Create the group once per realm: a top-level `MAP_LAYERS` group, and the layer's group under it,
+   named exactly as in `viewers`. Keep it out of any app's group (`/TRACK`, `/CENTRE`, ...): Centre
+   replaces a user's other subgroups of an app when it grants a role there.
+2. Add or remove people under the group's Members tab. A change reaches map-api at the user's next
+   token refresh, within minutes, with no restart.
+
+The GUID list that stood in for this is no longer read. Remove it where it is still set:
+
+    oc set data secret/map-api-secrets RESTRICTED_LAYER_USERS-
 
 ## Creating `map-bcgw`
 
@@ -74,8 +83,8 @@ This prompts for the password, so it stays out of your shell history:
     unset BCGW_PW
 
 Then set `showPipLayer: true` and upgrade the chart. Without the secret, PIP answers 503. It sits
-behind the same Track-role gate as the rest of the API, and `restrictLayerAccess` narrows it to
-named users. It draws from zoom 6. Its tiles are held in `map-redis` for 10 minutes, the most BCGW
+behind the same Track-role gate as the rest of the API, and is open to every IDIR user past it
+(see "Granting restricted layers"). It draws from zoom 6. Its tiles are held in `map-redis` for 10 minutes, the most BCGW
 agreed to, and never by the browser. Zooms 6 to 8 are cut from a simplified copy of the province,
 held in `map-redis` and in map-api's memory, each no longer than 10 minutes from its read, and rebuilt
 in the background while anyone is zoomed out. Without `map-redis`, zoom 9 and up are read live every

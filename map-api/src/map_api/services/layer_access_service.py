@@ -1,20 +1,28 @@
 """Decides who may see a layer whose custodian restricts it."""
-from flask import current_app, g
+from flask import g
 
-from map_api.utils.token import auth_guid
+from map_api.utils import token as token_utils
+
+# A layer's viewers rule meaning anyone signed in with IDIR.
+ANY_IDIR = 'idir'
+
+# Where a layer's Keycloak group lives. Its own top-level group, so no app's role grant removes it.
+LAYER_GROUP_ROOT = '/MAP_LAYERS'
 
 
 class LayerAccessService:
     """Per-user access to restricted layers."""
 
-    @classmethod
-    def may_view(cls, object_name: str) -> bool:
-        """Whether the signed-in user may see this layer; no user means no."""
-        guid = auth_guid(getattr(g, 'token_info', None))
-        return bool(guid) and cls._is_entitled(guid, object_name)
-
     @staticmethod
-    def _is_entitled(guid: str, object_name: str) -> bool:  # pylint: disable=unused-argument
-        """Stand-in until ADAM can be read: one configured list for every layer."""
-        allowed = current_app.config.get('RESTRICTED_LAYER_USERS') or []
-        return guid.lower() in {user.lower() for user in allowed}
+    def may_view(viewers: str) -> bool:
+        """Whether the signed-in user meets a layer's viewers rule; no user means no."""
+        claims = getattr(g, 'token_info', None)
+        if viewers == ANY_IDIR:
+            return token_utils.is_idir(claims)
+        wanted = _path(viewers)
+        return any(_path(group) == wanted for group in token_utils.groups(claims))
+
+
+def _path(group: str) -> str:
+    """Normalise a group path for comparison: one leading slash, no trailing one, any case."""
+    return '/' + str(group).strip().strip('/').casefold()

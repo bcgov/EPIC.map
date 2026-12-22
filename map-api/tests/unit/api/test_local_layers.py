@@ -24,7 +24,9 @@ from unittest.mock import patch
 
 import pytest
 
-from tests.utilities.factory_utils import SECOND_AUTH_GUID, TEST_AUTH_GUID, factory_auth_header, restrict_layers
+from map_api.models.audit_event import AuditEvent
+from map_api.services.layer_access_service import LAYER_GROUP_ROOT
+from tests.utilities.factory_utils import factory_auth_header, idir_claims, layer_viewers, non_idir_claims
 
 
 OBJECT_NAME = 'WHSE_ADMIN_BOUNDARIES.PIP_CONSULTATION_AREAS_SP'
@@ -383,7 +385,19 @@ def test_a_hidden_layer_is_not_found(app, client, jwt, session, monkeypatch, end
     read.assert_not_called()
 
 
-@pytest.mark.parametrize('allowed', [(), (SECOND_AUTH_GUID,)])
+# A layer limited to named people, as the FN layers will be.
+GROUP = f'{LAYER_GROUP_ROOT}/TEST_LAYER'
+
+
+def _with_group():
+    """Return the claims of an IDIR user in the test layer's group."""
+    return idir_claims(groups=['/TRACK/VIEWER', GROUP])
+
+
+@pytest.mark.parametrize('viewers, claims', [
+    (None, non_idir_claims),
+    (GROUP, idir_claims),
+], ids=['not idir', 'not in the group'])
 @pytest.mark.parametrize(
     'endpoint, service',
     [
@@ -394,17 +408,22 @@ def test_a_hidden_layer_is_not_found(app, client, jwt, session, monkeypatch, end
     ],
 )
 def test_a_restricted_layer_is_not_found_for_other_users(
-        app, client, jwt, session, monkeypatch, endpoint, service, allowed):
-    """Nothing is read, whether the list is empty or names someone else."""
-    restrict_layers(app, monkeypatch, *allowed)
+        app, client, jwt, session, monkeypatch, endpoint, service, viewers, claims):
+    """Nothing is read for a user the layer's rule turns away."""
+    if viewers:
+        layer_viewers(monkeypatch, OBJECT_NAME, viewers)
 
     with patch(service) as read:
-        response = client.get(endpoint, headers=factory_auth_header(jwt))
+        response = client.get(endpoint, headers=factory_auth_header(jwt, claims()))
 
     assert response.status_code == HTTPStatus.NOT_FOUND
     read.assert_not_called()
 
 
+@pytest.mark.parametrize('viewers, claims', [
+    (None, idir_claims),
+    (GROUP, _with_group),
+], ids=['idir', 'in the group'])
 @pytest.mark.parametrize(
     'endpoint, service, answer',
     [
@@ -414,13 +433,14 @@ def test_a_restricted_layer_is_not_found_for_other_users(
         (FEATURE_ENDPOINT, FEATURE_SERVICE, A_FEATURE),
     ],
 )
-def test_a_restricted_layer_is_served_to_a_listed_user(
-        app, client, jwt, session, monkeypatch, endpoint, service, answer):
-    """The list lets its own users through."""
-    restrict_layers(app, monkeypatch, TEST_AUTH_GUID)
+def test_a_restricted_layer_is_served_to_its_viewers(
+        app, client, jwt, session, monkeypatch, endpoint, service, answer, viewers, claims):
+    """The rule lets its own users through."""
+    if viewers:
+        layer_viewers(monkeypatch, OBJECT_NAME, viewers)
 
     with patch(service, return_value=answer):
-        response = client.get(endpoint, headers=factory_auth_header(jwt))
+        response = client.get(endpoint, headers=factory_auth_header(jwt, claims()))
 
     assert response.status_code == HTTPStatus.OK
 
@@ -428,22 +448,33 @@ def test_a_restricted_layer_is_served_to_a_listed_user(
 @pytest.mark.parametrize('tile', [A_TILE, b''])
 def test_a_restricted_tile_is_not_stored_by_the_browser(app, client, jwt, session, monkeypatch, tile):
     """A stored tile would outlive the user's access."""
-    restrict_layers(app, monkeypatch, TEST_AUTH_GUID)
-
     with patch(TILE_SERVICE, return_value=tile):
         response = client.get(TILE_ENDPOINT, headers=factory_auth_header(jwt))
 
     assert 'no-store' in response.headers['Cache-Control']
 
 
-def test_an_open_layer_ignores_the_list(app, client, jwt, session, monkeypatch):
-    """The EAO footprints are drawn for everyone, and stay cacheable."""
-    restrict_layers(app, monkeypatch)
-
+def test_an_open_layer_is_served_to_everyone(app, client, jwt, session):
+    """The EAO footprints are drawn for any map user, and stay cacheable."""
     with patch(TILE_SERVICE, return_value=A_TILE):
         response = client.get(
-            f'/api/local/layers/{EAO_OBJECT_NAME}/tiles/9/74/165', headers=factory_auth_header(jwt)
+            f'/api/local/layers/{EAO_OBJECT_NAME}/tiles/9/74/165',
+            headers=factory_auth_header(jwt, non_idir_claims()),
         )
 
     assert response.status_code == HTTPStatus.OK
     assert 'no-store' not in response.headers['Cache-Control']
+
+
+@pytest.mark.parametrize('object_name,claims,audited', [
+    (OBJECT_NAME, idir_claims, [OBJECT_NAME]),
+    (OBJECT_NAME, non_idir_claims, None),
+    (EAO_OBJECT_NAME, idir_claims, None),
+])
+def test_a_tile_audits_a_restricted_layer_it_served(
+        app, client, jwt, session, object_name, claims, audited):
+    """So one query finds every PIP tile served; a refused tile or an open layer names none."""
+    with patch(TILE_SERVICE, return_value=A_TILE):
+        client.get(f'/api/local/layers/{object_name}/tiles/9/74/165', headers=factory_auth_header(jwt, claims()))
+
+    assert session.query(AuditEvent).order_by(AuditEvent.id.desc()).first().restricted_layers == audited

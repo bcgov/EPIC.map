@@ -249,7 +249,7 @@ class _Config():  # pylint: disable=too-few-public-methods
     # create_app.
     CORS_ORIGINS = parse_csv(os.getenv('CORS_ORIGIN'))
 
-    # Temporary gate while testers come in, until access is decided per layer by group.
+    # Only members of these apps reach the map; restricted layers then check LocalLayer.viewers.
     ALLOWED_APP_GROUPS = parse_csv(os.getenv('ALLOWED_APP_GROUPS')) or ['TRACK']
 
     # Service account details
@@ -272,11 +272,6 @@ class _Config():  # pylint: disable=too-few-public-methods
 
     # Serves PIP, read live from the BCGW: favourite, tiles, records and What's here.
     SHOW_PIP_LAYER = (os.getenv('SHOW_PIP_LAYER') or '').strip().lower() == 'true'
-
-    # Limits access-controlled hosted layers to RESTRICTED_LAYER_USERS.
-    RESTRICT_LAYER_ACCESS = (os.getenv('RESTRICT_LAYER_ACCESS') or '').strip().lower() == 'true'
-    # Token usernames, <guid>@idir. Stands in for ADAM until it can be read.
-    RESTRICTED_LAYER_USERS = parse_csv(os.getenv('RESTRICTED_LAYER_USERS'))
 
     # The read-only BCGW proxy account PIP is read with.
     BCGW_DB_HOST = os.getenv('BCGW_DB_HOST', '')
@@ -328,8 +323,6 @@ class TestConfig(_Config):  # pylint: disable=too-few-public-methods
     ALLOWED_CLIENT_IDS = list(TEST_ALLOWED_CLIENT_IDS)
     ALLOWED_APP_GROUPS = ['TRACK']
     SHOW_PIP_LAYER = True
-    RESTRICT_LAYER_ACCESS = False
-    RESTRICTED_LAYER_USERS = []
     # Blank, so no test can reach the warehouse.
     BCGW_DB_HOST = ''
     BCGW_DB_PASSWORD = ''

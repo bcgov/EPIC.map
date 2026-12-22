@@ -13,13 +13,14 @@
 # limitations under the License.
 """Tests for the favourite layer service."""
 import pytest
+from flask import g
 
 from map_api.exceptions import BadRequestError, UnprocessableEntityError
 from map_api.models.user_favourite_layer import UserFavouriteLayer
 from map_api.services.user_favourite_layer_service import UserFavouriteLayerService
 from tests.utilities.factory_utils import (
     SECOND_AUTH_GUID, SECOND_IDIR_USERNAME, bcdc_layer_payload, factory_favourite_folder, factory_favourite_layer,
-    factory_user)
+    factory_user, idir_claims)
 
 
 OTHER_OBJECT = 'WHSE_FOREST_TENURE.FTEN_RANGE_POLY_SVW'
@@ -77,6 +78,8 @@ def test_remove_favourite_returns_none_for_another_users_row(app, session):
 
 def test_reorder_favourites_applies_the_new_order(app, session):
     """The list comes back in the order asked for, not the order it was in."""
+    # An IDIR user, so the seeded PIP favourite is listed.
+    g.token_info = idir_claims()
     user = factory_user()
     first = factory_favourite_layer(user.id)
     second = factory_favourite_layer(user.id, object_name=OTHER_OBJECT)

@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """Append-only audit event writes. Records are never updated or deleted."""
+from flask import g
+
 from map_api.models import db
 from map_api.models.audit_event import AuditEvent
 from map_api.utils import token as token_utils
@@ -21,7 +23,12 @@ class AuditService:  # pylint: disable=too-few-public-methods
     """Writes audit rows. Insert is the only operation this service offers."""
 
     @staticmethod
-    def record(token_info, method: str, path: str, status_code: int) -> AuditEvent:
+    def note_restricted_layer(object_name: str):
+        """Mark a restricted layer this request reached, for its audit row."""
+        g.setdefault('audit_restricted_layers', []).append(object_name)
+
+    @staticmethod
+    def record(token_info, method: str, path: str, status_code: int, restricted_layers=None) -> AuditEvent:
         """Insert one audit row for a request.
 
         host_app comes from the `azp` claim of the token the API has already
@@ -36,6 +43,7 @@ class AuditService:  # pylint: disable=too-few-public-methods
             method=method,
             path=path[:500],
             status_code=status_code,
+            restricted_layers=restricted_layers,
         )
         db.session.add(event)
         db.session.commit()

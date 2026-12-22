@@ -14,6 +14,8 @@
 """The append-only audit event record."""
 from datetime import datetime
 
+from sqlalchemy.dialects.postgresql import ARRAY
+
 from .db import db
 
 
@@ -53,3 +55,6 @@ class AuditEvent(db.Model):  # pylint: disable=too-few-public-methods
     method = db.Column(db.String(10), nullable=False)
     path = db.Column(db.String(500), nullable=False)
     status_code = db.Column(db.Integer, nullable=False)
+
+    # The restricted layers the request reached, which a search's path does not name; null for none.
+    restricted_layers = db.Column(ARRAY(db.String(200)), nullable=True)

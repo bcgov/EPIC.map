@@ -39,12 +39,14 @@ Four things gate a request, in order:
    deployment should stop serving rather than accept any client in a shared
    realm. See `MultiClientJwtManager` in `auth.py` and `is_allowed_client` in
    `utils/token.py`.
-3. **A role in an allowed app** (temporary, while testers come in; access will
-   move to per-layer group checks). Any IDIR user can get a token from the realm;
+3. **A role in an allowed app.** Any IDIR user can get a token from the realm;
    each EPIC app turns non-members away itself. The token's `groups` must hold a
    role under one of `ALLOWED_APP_GROUPS`, currently only `TRACK` (e.g.
    `/TRACK/VIEWER`), the same check Track makes. `/TRACK/NO_ROLE` grants
    nothing. Anything else is a 403. See `has_app_access` in `utils/token.py`.
+   A restricted layer then checks its own rule, `viewers` in `LOCAL_LAYERS`:
+   any IDIR user, or a Keycloak group under `/MAP_LAYERS`. Everyone else gets a
+   404. See `LayerAccessService` and `deployment/openshift/README.md`.
 4. **Client roles**, where an endpoint asks for them with
    `@auth.has_one_of_roles([...])`. Roles are read from `resource_access`, not
    from the realm, so a role granted by another EPIC application does not carry
@@ -75,8 +77,10 @@ embedding the map, add its Keycloak client id (the `azp` its tokens carry) to
 `JWT_OIDC_CLIENT_ID` no longer decides who may call.
 
 Requests that reach a handler are recorded by `AuditService` — auth guid, IDIR
-username, the calling application from `azp`, method, path and status. The table
-is append-only; rows are never updated or deleted.
+username, the calling application from `azp`, method, path and status, plus
+`restricted_layers`: every restricted layer the request reached, so a Select area
+search that read PIP is found by the same query as a PIP tile. The table is
+append-only; rows are never updated or deleted.
 
 ## Commands
 
