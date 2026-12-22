@@ -12,7 +12,8 @@ auth:
 
 # Every EPIC application that embeds the map needs its origin here - the widget
 # runs in the host's page, so the host's origin is what the browser sends.
-corsOrigin: "https://map-web-c8b80a-test.apps.gold.devops.gov.bc.ca,https://test.centre.eao.gov.bc.ca"
+# eao-test is Centre test's other host.
+corsOrigin: "https://map-web-c8b80a-test.apps.gold.devops.gov.bc.ca,https://test.centre.eao.gov.bc.ca,https://eao-test.apps.gold.devops.gov.bc.ca"
 
 # Keycloak clients whose tokens this API accepts. See ALLOWED_CLIENT_IDS in
 # map-api/src/map_api/config.py for why this is a list and not one audience.
@@ -21,8 +22,8 @@ allowedClientIds: "epic-centre,epic-map"
 # Only users with a role under these groups reach the map, e.g. /TRACK/VIEWER. NO_ROLE grants nothing.
 allowedAppGroups: "TRACK"
 
-# Off until map-bcgw holds the proxy account for BCGW's Test database.
-showPipLayer: false
+# Serves PIP, read live from BCGW Test with the proxy account in map-bcgw.
+showPipLayer: true
 
 # EPIC.Track's API base URL for this environment, without /api/v1. The project
 # dots come from it, and the EAO footprints are filtered to the projects those
