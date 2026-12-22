@@ -395,3 +395,10 @@ LIVE_BUILD_WAIT_SECONDS = 10
 
 # After a failed build, zoomed-out tiles answer 503 this long rather than each wait out BCGW again.
 LIVE_RETRY_SECONDS = 30
+
+# Full-detail live tiles built at once, per pod: each holds whole areas, up to 7 MB a tile over north-central
+# BC, and eight at once overran test's 512 MiB (2026-12-22). Leaves one BCGW connection for searches.
+LIVE_TILE_READS = 2
+
+# How long a full-detail live tile waits for one of those before answering 503.
+LIVE_TILE_WAIT_SECONDS = 10
