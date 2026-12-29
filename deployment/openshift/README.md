@@ -10,7 +10,7 @@ its `openshift/*.secret.yml`.
 | Secret | Created by | Holds |
 |---|---|---|
 | `map-api-secrets` | **you, by hand** - see below | `SECRET_KEY`, `EPIC_TRACK_CLIENT_SECRET` |
-| `map-ingest-s3` | **you, by hand** - see below | `S3_BUCKET`, `S3_HOST`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
+| `map-ingest-s3` | **you, by hand** - see below; prod reads `epic-s3` instead | `S3_BUCKET`, `S3_HOST`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
 | `map-bcgw` | **you, by hand** - see below, only for live BCGW layers | `BCGW_DB_HOST`, `BCGW_DB_PORT`, `BCGW_DB_SERVICE`, `BCGW_DB_USERNAME`, `BCGW_DB_PASSWORD` |
 | `map-db-pguser-map-db` | the Crunchy operator, on install | `user`, `password`, `dbname`, `host`, `port`, `uri` |
 | `map-redis` | the `map-redis` chart, on first install | `REDIS_PASSWORD`, `REDIS_URL` |
@@ -142,7 +142,9 @@ Because the bucket is in the secret rather than the chart, each namespace can re
 one with no chart change - so dev and test do not have to share a delivery, and asking the
 storage team for a per-environment key costs nothing here.
 
-As it stands **dev and test read the same bucket with the same key, and prod has its own**. So a
+As it stands **dev and test read the same bucket with the same key, and prod has its own**: the
+bucket EPIC.document uses, read through its `epic-s3` secret (`ingest.s3.secret` in
+`values.prod.yaml`), so prod has no `map-ingest-s3`. So a
 new delivery is uploaded once and both lower environments pick it up on their next run, and
 test's secret is a copy of dev's rather than something to retype:
 
