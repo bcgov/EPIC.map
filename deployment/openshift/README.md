@@ -178,7 +178,7 @@ correctly, but confusingly.
 **3. Create `map-ingest-s3`** in that namespace, as above.
 
 **4. Check the pod will schedule, then enable it.** `ingest.enabled` is `false` in `values.yaml`
-and `true` only in `values.dev.yaml`. For another environment, add to its values file:
+and `true` in each environment's values file. For a new environment, add to its values file:
 
     ingest:
       enabled: true
@@ -201,9 +201,8 @@ object - and with it the retained Failed Jobs that are this pipeline's only aler
 
 **The footprints need EPIC.Track.** The project dots come from `/projects`, and the EAO
 footprints are filtered to the projects those dots are drawn for - so with `epicTrack.apiUrl`
-empty the layer loads, serves tiles, and draws nothing. `values.dev.yaml` sets it;
-`values.test.yaml` and `values.prod.yaml` do not. That namespace also needs
-`EPIC_TRACK_CLIENT_SECRET` in `map-api-secrets`.
+empty the layer loads, serves tiles, and draws nothing. Each environment's values file sets it.
+That namespace also needs `EPIC_TRACK_CLIENT_SECRET` in `map-api-secrets`.
 
 Also confirm the cluster is **OCP 4.14 or newer** (`oc version`). The CronJob sets
 `timeZone: Etc/UTC`, which needs Kubernetes 1.27+; on anything older set `ingest.timeZone: ""`.
@@ -211,8 +210,8 @@ The schedule means the same thing either way, because the control plane runs UTC
 
 ## The ingest CronJob
 
-`map-api`'s chart creates one CronJob per entry in `ingest.layers` when `ingest.enabled` is true -
-dev only for now - each named `map-api-ingest-<layer>` after the `INGEST_SPECS` key it loads, and
+`map-api`'s chart creates one CronJob per entry in `ingest.layers` when `ingest.enabled` is true,
+each named `map-api-ingest-<layer>` after the `INGEST_SPECS` key it loads, and
 each on its own schedule. They are staggered because they share a database and an object-store
 secret. Adding a hosted layer means an entry there; it does not mean a new template. It runs a **second image**, `map-api-ingest`, built from `map-api/Dockerfile.ingest` because
 the load needs GDAL and the API pod has no use for it. `.github/workflows/api-cd.yml` builds and
