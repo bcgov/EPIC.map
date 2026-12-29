@@ -1,12 +1,10 @@
-# c8b80a-prod. Three instances: one primary, two replicas that can be elected.
-# Sized alongside the other EPIC databases in this namespace; the data volume is
-# deliberately modest and expandable - netapp-block-standard grows in place, and
-# nobody knows how large the GIS data really is until Kate's data lands.
+# c8b80a-prod. Two instances: a primary and a replica it fails over to, as in test.
+# Volumes are test's sizes (the database is 85 MB there); netapp-block-standard grows in place.
 crunchy-postgres:
   instances:
-    replicas: 3
+    replicas: 2
     dataVolumeClaimSpec:
-      storage: 4Gi
+      storage: 3Gi
     requests:
       cpu: 50m
       memory: 512Mi
@@ -18,7 +16,8 @@ crunchy-postgres:
     retention: "30"
     repos:
       volume:
-        storage: 8Gi
+        # 30 daily fulls; test keeps 7 plus incrementals in 401 MB.
+        storage: 3Gi
     repoHost:
       requests:
         cpu: 10m

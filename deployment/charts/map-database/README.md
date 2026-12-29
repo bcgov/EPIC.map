@@ -97,9 +97,9 @@ PostGIS, from the primary pod:
 
 | | dev | test | prod |
 |---|---|---|---|
-| Instances | 1 | 2 | 3 |
-| Data volume | 2Gi | 5Gi | 20Gi |
-| Backup volume | 2Gi | 5Gi | 20Gi |
+| Instances | 1 | 2 | 2 |
+| Data volume | 2Gi | 3Gi | 3Gi |
+| Backup volume | 2Gi | 3Gi | 3Gi |
 | Full backups kept | 2 | 7 | 30 |
 | pgBouncer replicas | 1 | 2 | 2 |
 
