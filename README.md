@@ -407,7 +407,7 @@ bytes that ship to prod are the bytes that were tested.
 
     develop merge  ->  api-cd / web-cd  ->  :latest        (rolls c8b80a-dev)
     Deploy (test)  ->  oc tag :latest :test               (rolls c8b80a-test)
-    Deploy (prod)  ->  oc tag :test   :prod               (rolls c8b80a-prod)
+    Deploy (prod)  ->  oc tag :test   :prod               (rolls c8b80a-prod, no map-web)
 
 Three tags, one per environment: **`:latest` is dev** - the same convention as the other EPIC
 repos - then `:test` and `:prod`. `api-cd.yml` and `web-cd.yml` build on a push to `develop` and
@@ -430,9 +430,9 @@ To go back, move `:prod` onto one of those and restart - no rebuild, no branch, 
 
     oc project c8b80a-tools
     oc tag map-api:prod-backup-20260914-183000 map-api:prod
-    oc tag map-web:prod-backup-20260914-183000 map-web:prod
+    oc tag map-widget:prod-backup-20260914-183000 map-widget:prod
     oc rollout restart deployment/map-api -n c8b80a-prod
-    oc rollout restart deployment/map-web -n c8b80a-prod
+    oc rollout restart deployment/map-widget -n c8b80a-prod
 
 A rollback does **not** undo a database migration - `pre-hook-update-db.sh` has already run
 against prod by then, and the older image may not understand the newer schema. Check what the

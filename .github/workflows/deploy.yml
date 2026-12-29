@@ -55,6 +55,12 @@ jobs:
           fi
           echo "Promoting $SOURCE_TAG -> $ENV in $TOOLS"
 
+          # map-web is a dev and test host only; prod serves the map through Centre.
+          APPS="map-api map-widget"
+          if [ "$ENV" != "prod" ]; then
+            APPS="$APPS map-web"
+          fi
+
           oc project $TOOLS
 
           # Before :prod is overwritten, point a dated tag at the image it names
@@ -63,7 +69,7 @@ jobs:
           # nothing to back up.
           if [ "$ENV" = "prod" ]; then
             BACKUP_TAG="prod-backup-$(date -u +%Y%m%d-%H%M%S)"
-            for app in map-api map-web map-widget; do
+            for app in $APPS; do
               if oc get istag $app:prod >/dev/null 2>&1; then
                 oc tag $app:prod $app:$BACKUP_TAG
                 echo "backed up $app:prod -> $app:$BACKUP_TAG"
@@ -73,14 +79,12 @@ jobs:
             done
           fi
 
-          oc tag map-api:$SOURCE_TAG map-api:$ENV
-          oc tag map-web:$SOURCE_TAG map-web:$ENV
-          oc tag map-widget:$SOURCE_TAG map-widget:$ENV
+          for app in $APPS; do
+            oc tag $app:$SOURCE_TAG $app:$ENV
+          done
           # The ingest runs its own image, and the CronJob resolves it by this
           # tag - so without this line map-api-ingest:$ENV never exists and the
-          # pods sit ImagePullBackOff. Enabled in dev and test; prod still
-          # inherits ingest.enabled: false, and tagging a stream it does not
-          # consume is harmless.
+          # pods sit ImagePullBackOff.
           oc tag map-api-ingest:$SOURCE_TAG map-api-ingest:$ENV
 
           # Deployments carry no ImageChange trigger: moving the tag changes what
@@ -92,7 +96,11 @@ jobs:
           oc rollout status deployment/map-widget -n $NS -w
 
           oc rollout restart deployment/map-api -n $NS
-          oc rollout restart deployment/map-web -n $NS
+          if [ "$ENV" != "prod" ]; then
+            oc rollout restart deployment/map-web -n $NS
+          fi
 
           oc rollout status deployment/map-api -n $NS -w
-          oc rollout status deployment/map-web -n $NS -w
+          if [ "$ENV" != "prod" ]; then
+            oc rollout status deployment/map-web -n $NS -w
+          fi
