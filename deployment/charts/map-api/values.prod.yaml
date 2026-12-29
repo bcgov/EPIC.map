@@ -11,23 +11,32 @@ auth:
     realm: eao-epic
 
 # Every EPIC application that embeds the map needs its origin here - the widget
-# runs in the host's page, so the host's origin is what the browser sends. Add
-# EPIC.Centre's prod origin when the map ships there.
-corsOrigin: "https://map-web-c8b80a-prod.apps.gold.devops.gov.bc.ca"
+# runs in the host's page, so the host's origin is what the browser sends.
+# Both are Centre prod's routes; map-web is not deployed in prod.
+corsOrigin: "https://system.eao.gov.bc.ca,https://www.system.eao.gov.bc.ca"
 
 # Keycloak clients whose tokens this API accepts. See ALLOWED_CLIENT_IDS in
 # map-api/src/map_api/config.py for why this is a list and not one audience.
-allowedClientIds: "epic-centre,epic-map"
+# Centre only: epic-map is map-web's client, which prod does not run.
+allowedClientIds: "epic-centre"
 
 # Only users with a role under these groups reach the map, e.g. /TRACK/VIEWER. NO_ROLE grants nothing.
 allowedAppGroups: "TRACK"
 
-# Serves PIP, read live from the BCGW. Needs map-bcgw for BCGW's Production database.
-showPipLayer: false
+# Serves PIP, read live from BCGW Production with the proxy account in map-bcgw.
+showPipLayer: true
 
-# EPIC.Track's API base URL for this environment, without /api/v1.
+# EPIC.Track's API base URL for this environment, without /api/v1. The project
+# dots come from it, and the EAO footprints are filtered to the projects those
+# dots are drawn for - so an empty value here draws no footprints either.
 epicTrack:
-  apiUrl: ""
+  apiUrl: "https://epictrack-api-c8b80a-prod.apps.gold.devops.gov.bc.ca"
+
+# The hosted-layer ingest. Both deliveries have to be in the bucket this
+# namespace's map-ingest-s3 names: PIP's .lyrx and EAO's .gpkg. PIP draws
+# nothing until its .lyrx is loaded.
+ingest:
+  enabled: true
 
 resources:
   cpu:
