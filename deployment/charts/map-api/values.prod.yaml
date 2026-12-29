@@ -32,11 +32,13 @@ showPipLayer: true
 epicTrack:
   apiUrl: "https://epictrack-api-c8b80a-prod.apps.gold.devops.gov.bc.ca"
 
-# The hosted-layer ingest. Both deliveries have to be in the bucket this
-# namespace's map-ingest-s3 names: PIP's .lyrx and EAO's .gpkg. PIP draws
-# nothing until its .lyrx is loaded.
+# The hosted-layer ingest. Both deliveries have to be in the bucket epic-s3
+# names: PIP's .lyrx and EAO's .gpkg. PIP draws nothing until its .lyrx is loaded.
 ingest:
   enabled: true
+  s3:
+    # EPIC.document's secret for the same bucket, so there is one key to rotate.
+    secret: epic-s3
 
 resources:
   cpu:
