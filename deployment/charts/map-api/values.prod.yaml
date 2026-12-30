@@ -40,10 +40,13 @@ ingest:
     # EPIC.document's secret for the same bucket, so there is one key to rotate.
     secret: epic-s3
 
+# Two, so a node drain or a crash does not take the map down.
+replicaCount: 2
+
 resources:
   cpu:
-    limit: 500m
+    limit: 800m
     request: 100m
   memory:
-    limit: 512Mi
+    limit: 768Mi
     request: 256Mi
